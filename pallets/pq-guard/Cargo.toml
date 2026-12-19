@@ -1,0 +1,57 @@
+[package]
+name = "pallet-pq-guard"
+description = "FRAME pallet + transaction extensions for post-quantum account binding and a one-way PQ-only switch (SLH-DSA-SHAKE-128s). EXPERIMENTAL, UNAUDITED, TESTNET-ONLY."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
+
+[dependencies]
+codec = { workspace = true }
+scale-info = { workspace = true }
+sp-pq-verify = { workspace = true }
+
+frame-support = { workspace = true }
+frame-system = { workspace = true }
+sp-runtime = { workspace = true }
+sp-core = { workspace = true }
+
+frame-benchmarking = { workspace = true, optional = true }
+# Only pulled in for benchmarks (native); used to generate keys/signatures.
+slh-dsa = { workspace = true, optional = true }
+
+[dev-dependencies]
+sp-io = { workspace = true, features = ["std"] }
+pallet-balances = { workspace = true, features = ["std"] }
+slh-dsa = { workspace = true }
+
+[features]
+default = ["std"]
+std = [
+    "codec/std",
+    "scale-info/std",
+    "sp-pq-verify/std",
+    "frame-support/std",
+    "frame-system/std",
+    "sp-runtime/std",
+    "sp-core/std",
+    "frame-benchmarking?/std",
+]
+runtime-benchmarks = [
+    "dep:frame-benchmarking",
+    "dep:slh-dsa",
+    "frame-benchmarking/runtime-benchmarks",
+    "frame-support/runtime-benchmarks",
+    "frame-system/runtime-benchmarks",
+    "pallet-balances/runtime-benchmarks",
+    "sp-runtime/runtime-benchmarks",
+]
+try-runtime = [
+    "frame-support/try-runtime",
+    "frame-system/try-runtime",
+    "sp-runtime/try-runtime",
+]

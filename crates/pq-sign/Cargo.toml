@@ -1,0 +1,19 @@
+[package]
+name = "pq-sign"
+description = "CLI for SLH-DSA-SHAKE-128s keygen/sign/address for pq-polkadot. EXPERIMENTAL, UNAUDITED, TESTNET-ONLY."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "pq-sign"
+path = "src/main.rs"
+
+[dependencies]
+sp-pq-verify = { workspace = true, features = ["std"] }
+slh-dsa = { workspace = true }
+codec = { workspace = true, features = ["std"] }
+clap = { version = "4", features = ["derive"] }
+hex = "0.4"

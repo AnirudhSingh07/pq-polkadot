@@ -5,7 +5,7 @@ resolver = "2"
 members = [
     "crates/sp-pq-verify",
     # "crates/pq-sign",
-    # "pallets/pq-guard",
+    "pallets/pq-guard",
     # "host",
     # "bench",
 ]
@@ -30,9 +30,19 @@ slh-dsa = { version = "0.2.0", default-features = false }
 fips205 = { version = "0.5.0", default-features = false }
 blake2 = { version = "0.10", default-features = false }
 
-# --- polkadot-sdk (crates.io, pinned to stable2612) ---
-# Umbrella crate re-exporting frame-support / frame-system / sp-* / pallet-* .
-polkadot-sdk = { version = "2612.0.0", default-features = false }
+# --- polkadot-sdk (crates.io) ---
+# Individual frame-*/sp-* crates, pinned to the versions the published umbrella
+# `polkadot-sdk 2612.0.0` (stable2026-12) depends on. Individual crates are used
+# (instead of the umbrella) because the `#[frame_support::pallet]` macro emits
+# `::frame_support` paths that require it as a direct dependency. See DECISIONS.md D1.
+frame-support = { version = "51.0.0", default-features = false }
+frame-system = { version = "51.0.0", default-features = false }
+frame-benchmarking = { version = "52.0.0", default-features = false }
+sp-runtime = { version = "51.0.0", default-features = false }
+sp-io = { version = "51.0.0", default-features = false }
+sp-core = { version = "45.0.0", default-features = false }
+sp-runtime-interface = { version = "39.0.0", default-features = false }
+pallet-balances = { version = "53.0.0", default-features = false }
 
 # --- misc ---
 codec = { package = "parity-scale-codec", version = "3", default-features = false, features = ["derive"] }
