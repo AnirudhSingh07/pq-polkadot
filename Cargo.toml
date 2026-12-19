@@ -1,0 +1,42 @@
+# pq-polkadot workspace
+# EXPERIMENTAL, UNAUDITED, TESTNET-ONLY. Do not use with real funds or keys.
+[workspace]
+resolver = "2"
+members = [
+    "crates/sp-pq-verify",
+    # "crates/pq-sign",
+    # "pallets/pq-guard",
+    # "host",
+    # "bench",
+]
+
+[workspace.package]
+version = "0.0.1-alpha"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/AnirudhSingh07/pq-polkadot"
+authors = ["pq-polkadot contributors"]
+
+[workspace.dependencies]
+# --- our crates ---
+sp-pq-verify = { path = "crates/sp-pq-verify", default-features = false }
+pq-guard-host = { path = "host", default-features = false }
+pallet-pq-guard = { path = "pallets/pq-guard", default-features = false }
+
+# --- post-quantum crypto ---
+# RustCrypto SLH-DSA (FIPS 205 final). Primary implementation.
+slh-dsa = { version = "0.2.0", default-features = false }
+# integritychain fips205 (FIPS 205 final). Differential-test oracle only.
+fips205 = { version = "0.5.0", default-features = false }
+blake2 = { version = "0.10", default-features = false }
+
+# --- polkadot-sdk (crates.io, pinned to stable2612) ---
+# Umbrella crate re-exporting frame-support / frame-system / sp-* / pallet-* .
+polkadot-sdk = { version = "2612.0.0", default-features = false }
+
+# --- misc ---
+codec = { package = "parity-scale-codec", version = "3", default-features = false, features = ["derive"] }
+scale-info = { version = "2", default-features = false, features = ["derive"] }
+
+[profile.release]
+panic = "unwind"

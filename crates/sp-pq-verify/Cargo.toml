@@ -1,0 +1,29 @@
+[package]
+name = "sp-pq-verify"
+description = "no_std post-quantum signature verification (PqVerify trait + SLH-DSA-SHAKE-128s, FIPS 205). EXPERIMENTAL, UNAUDITED, TESTNET-ONLY."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+slh-dsa = { workspace = true }
+blake2 = { workspace = true }
+
+[dev-dependencies]
+# Second-best crate used purely as a differential-test oracle (Step 1).
+fips205 = { workspace = true, features = ["slh-dsa-shake-128s", "default-rng"] }
+rand = "0.9"
+hex = "0.4"
+serde_json = "1"
+
+[features]
+default = ["std"]
+# NOTE: slh-dsa stays no_std here on purpose — its 0.2.0 `alloc` feature enables
+# alloc-gated pkcs8 code without pulling `pkcs8/alloc`, which fails to compile.
+# We only use stack-allocated `to_bytes()`, so we never need slh-dsa's alloc.
+std = ["blake2/std"]
+
+[lints.rust]
+unsafe_code = "forbid"
