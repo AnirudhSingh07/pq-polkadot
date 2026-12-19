@@ -16,37 +16,73 @@ laptop (not official Polkadot reference hardware). Reproduce with **one command*
 - **Native:** criterion (`bench/benches/verify.rs`), 100 samples
 - **Wasm:** `wasm32-unknown-unknown` module (`bench/wasm-verify`) executed under
   **wasmtime 27 (Cranelift)** via `bench/src/bin/wasm_runner.rs`, 300 iterations
-  after warm-up. This is a "first number" standalone harness, as allowed by the
-  plan; the preferred route is `frame-omni-bencher` on the pallet benchmark once a
-  benchmarking runtime wasm exists (see WORKLOG — dev chain is stretch Step 7).
+  after warm-up.
+
+## Weights: how they were produced
+
+The pallet ships frame-benchmarking v2 benchmarks (`attach`, `set_mode`, `detach`,
+`enforce_pq_mode`, `pq_authorize`) and they run as correctness tests via
+`impl_benchmark_test_suite!` under `--features runtime-benchmarks`.
+
+They were **not** run through `frame-omni-bencher`, which needs a benchmarking
+**runtime wasm** exposing the `Benchmark` runtime API; this repo has no runtime
+wasm yet (the dev chain is a stretch goal), and standing one up was over the
+2-hour budget for this pass. **The weights are therefore labelled "indicative,
+mock-derived":** `ref_time` for the verify path comes from the measured wasm
+verify (~784 µs ⇒ 784 M units; 1 s = 1e12) plus storage access via
+`RocksDbWeight`, and `proof_size` is the real storage footprint (below), not a
+placeholder.
+
+### proof_size correction
+
+v0-alpha used a hard-coded `proof_size = 4096` in `Weight::from_parts(.., 4096)` —
+an arbitrary placeholder, not tied to any storage access. It is now derived from
+the actual reads:
+
+- `PqBindingInfo` max-encoded-len ≈ **76 B** (scheme 1 + public ≤66 + mode 1 +
+  since ≤8) + a conservative **128 B** trie-node allowance ⇒ **~204 B** per
+  `PqBinding` access.
+- `genesis_hash()` reads `frame_system::BlockHash(0)` (an `H256`, 32 B) ⇒ **~160 B**.
+- `pq_authorize` reads both ⇒ **proof_size ≈ 364 B** (was 4096). A real
+  `frame-omni-bencher` PoV measurement would refine the trie overhead.
 
 ## Results
 
-| scheme | pk bytes | sig bytes | extrinsic overhead vs sr25519 | verify native (µs) | verify wasm (µs) | ref_time weight | proof_size |
+| scheme | pk B | sig B | verify native (µs) | verify wasm (µs) | extrinsic length overhead vs sr25519 | `pq_authorize` ref_time | `pq_authorize` proof_size |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **SLH-DSA-SHAKE-128s** (measured) | 32 | 7 856 | **+7 792 B** (bound) / **+7 824 B** (pure-PQ, incl. 32 B pk) | **399** | **784** | **~809 M** (`authorize_pq`, incl. verify + 2 reads + 1 write) | ~4 KB |
-| FN-DSA (Falcon-512) hybrid | — | — | +1 533 B | — | — | — | — | *(from RFC 165 / forum — **not measured**)* |
-| ML-DSA (Dilithium) | — | — | +3 732 B | — | — | — | — | *(from RFC 165 / forum — **not measured**)* |
+| **SLH-DSA-SHAKE-128s** (measured) | 32 | 7 856 | **399** | **784** | **+7 893 B** bound / **+7 926 B** pure-PQ | **~809 M** (+ 2 DB reads) | **~364 B** |
+| FN-DSA (Falcon-512) hybrid | — | — | — | — | +1 533 B | — | — *(from RFC 165 / forum — **not measured**)* |
+| ML-DSA (Dilithium) | — | — | — | — | +3 732 B | — | — *(from RFC 165 / forum — **not measured**)* |
+
+### Extrinsic length overhead (bytes added to the block / PoV)
+
+This is the SCALE-encoded size of the `PqAuthorize::Authorize` transaction-extension
+data that a general PQ transaction carries, versus the ~65 B an sr25519 envelope
+signature would occupy:
+
+| part | bytes |
+|---|---:|
+| enum variant tag | 1 |
+| `account` (AccountId32) | 32 |
+| `scheme` (u8) | 1 |
+| `public` — `None` (bound) / `Some(32)` (pure-PQ) | 1 / 34 |
+| `signature` (compact len 2 + 7 856) | 7 858 |
+| **total** | **7 893 (bound) / 7 926 (pure-PQ)** |
+
+Net added vs a classic sr25519 signed extrinsic (~65 B of envelope signature):
+**≈ +7.8 KB** per transaction. This is the dominant cost of SLH-DSA — the
+signature itself (7 856 B) — and is why RFC 165's FN-DSA hybrid (+1 533 B) is
+attractive for the common case.
 
 Notes:
 
-- **sig = 7 856 B, pk = 32 B, sk = 64 B** match FIPS 205 Table 2 for
-  SLH-DSA-SHAKE-128s and are asserted in `sp-pq-verify` tests (fail loudly on
-  mismatch).
-- **Sign (native):** ~**396 ms** — the "s" (small-signature) parameter set is
-  intentionally slow to sign; verification is cheap. This is why integration/bench
-  runs that sign take tens of seconds.
-- **Extrinsic overhead** counts the SLH-DSA signature (7 856 B) replacing an
-  sr25519 signature (64 B) → +7 792 B; a pure-PQ general transaction also carries
-  the 32-byte public key → +7 824 B. (The `AuthorizePq` enum/account framing adds
-  a few more bytes of SCALE encoding.)
-- **ref_time weight** for the on-chain `AuthorizePq` path is dominated by one wasm
-  verify (~784 µs ⇒ 784 M ref_time units; 1 s = 1e12), plus storage access. See
-  `pallets/pq-guard/src/weights.rs`. With the optional `pq-host` host function the
-  verify would drop toward the native figure (~399 µs); host wiring into a node is
-  pending (off critical path).
-- **proof_size** is a conservative estimate for the `PqBinding` read + nonce
-  access; refine with `frame-omni-bencher` once a benchmarking runtime exists.
+- **sig = 7 856 B, pk = 32 B, sk = 64 B** match FIPS 205 Table 2 and are asserted
+  in `sp-pq-verify` tests.
+- **Sign (native):** ~**396 ms** — the "s" set is slow to sign, cheap to verify.
+- With the optional `pq-host` host function the on-chain verify would drop toward
+  the native figure (~399 µs); host wiring into a node is pending.
+- Because `PqAuthorize` is the first extension, the ~809 M `ref_time` is paid once
+  per general transaction; the signature also commits to nonce/mortality/genesis/tip.
 
 ## Raw outputs
 

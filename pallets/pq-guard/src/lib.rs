@@ -12,7 +12,7 @@ extern crate alloc;
 use alloc::vec::Vec;
 
 use codec::{Decode, Encode};
-use sp_pq_verify::{blake2_256, pq_message, PqVerify, SlhDsaShake128s};
+use sp_pq_verify::{blake2_256, PqVerify, SlhDsaShake128s};
 use sp_runtime::traits::Zero;
 
 pub mod extensions;
@@ -105,22 +105,6 @@ pub fn attach_pop_message(genesis: &[u8; 32], who: &[u8], public: &[u8]) -> Vec<
 	m.extend_from_slice(who);
 	m.extend_from_slice(public);
 	m
-}
-
-/// Build the per-transaction PQ message for the `AuthorizePq` extension. The
-/// nonce is folded in so a captured signature cannot be replayed once the
-/// account nonce advances (v0 binds the nonce here because `AuthorizePq` is the
-/// last extension; see DECISIONS.md).
-pub fn authorize_tx_message(
-	scheme: u8,
-	genesis: &[u8; 32],
-	inherited_encoded: &[u8],
-	nonce_encoded: &[u8],
-) -> [u8; sp_pq_verify::PQ_MESSAGE_LEN] {
-	let mut payload = Vec::with_capacity(inherited_encoded.len() + nonce_encoded.len());
-	payload.extend_from_slice(inherited_encoded);
-	payload.extend_from_slice(nonce_encoded);
-	pq_message(scheme, genesis, &payload)
 }
 
 #[frame_support::pallet]

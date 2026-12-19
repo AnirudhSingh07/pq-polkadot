@@ -24,7 +24,7 @@ added later as another scheme id + `PqVerify` impl.
 |---|---|
 | `crates/sp-pq-verify` | `no_std` `PqVerify` trait + `SlhDsaShake128s` impl + domain-separated `pq_message`. wasm-clean. |
 | `crates/pq-sign` | `pq-sign` CLI: keygen / address / sign-attach / sign-tx. |
-| `pallets/pq-guard` | FRAME pallet (`attach`/`set_mode`/`detach`) + `EnforcePqMode` & `AuthorizePq` transaction extensions + mock runtime + benchmarks. |
+| `pallets/pq-guard` | FRAME pallet (`attach`/`set_mode`/`detach`) + the single `PqAuthorize` transaction extension (first in the pipeline) + mock runtime + benchmarks. |
 | `host/` | feature-gated SLH-DSA host function (`sp-runtime-interface`). |
 | `bench/` | native (criterion) + wasm (wasmtime) verify benchmarks; `./bench/run.sh`. |
 | `vectors/` | NIST ACVP SLH-DSA-SHAKE-128s sigVer vectors (checked in, with source + SHA-256). |
@@ -35,17 +35,22 @@ added later as another scheme id + `PqVerify` impl.
   proving possession via a PQ signature over `b"pq-attach:v0" || genesis || who || public`.
 - `set_mode(mode)` moves between `Attached`, `Hybrid` (defined, not enforced in
   v0) and **`PqOnly`**. Entering `PqOnly` is allowed from the curve key.
-- **`EnforcePqMode`** (transaction extension) rejects any classic-signed
-  transaction whose signer is in `PqOnly` mode — enforced on the *signer*, not as
-  a call filter. It is placed *before* `AuthorizePq`.
-- **`AuthorizePq`** (transaction extension) authorizes a *general transaction*
-  with a PQ signature over `pq_message(scheme, genesis, (ext_version, call) || nonce)`,
-  then sets the origin to `Signed(account)`. Leaving `PqOnly` / `detach` is only
-  reachable this way, because the classic path is blocked upstream.
+- A single **`PqAuthorize`** transaction extension, placed **FIRST** in the
+  pipeline (ahead of `CheckNonce`, `CheckMortality`, `CheckGenesis`,
+  `ChargeTransactionPayment`), does two jobs:
+  - classic-signed origin whose signer is `PqOnly` → rejected with `BadSigner`
+    (enforced on the *signer*, not as a call filter);
+  - general transaction (`None` origin) → verify a PQ signature over the
+    **inherited implication** and set the origin to `Signed(account)`.
+- Because `PqAuthorize` is first, the implication it signs already includes every
+  following extension's data, so the PQ signature commits to the **nonce,
+  mortality, genesis and tip** automatically — replay is caught by the normal
+  `CheckNonce`, and tampering with tip/mortality after signing fails verification.
+  (No bespoke nonce-in-message handling; changed in v0-alpha.1, see DECISIONS D7.)
+- Leaving `PqOnly` / `detach` is only reachable via a PQ-authorized origin,
+  because the classic path is blocked upstream by the same extension.
 - A **pure-PQ account** needs no binding: its id is
   `blake2_256(b"pq:slh-dsa-shake-128s:v0" || public)`.
-- Replay is prevented by folding the account nonce into the signed message and
-  bumping it on `prepare`; the genesis hash binds signatures to one chain.
 - Verification goes through one `pq_verify_dispatch` seam (in-runtime by default,
   or the `pq-host` host function), so a new scheme is one `match` arm + one
   `PqVerify` impl.

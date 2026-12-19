@@ -2910,12 +2910,30 @@ dependencies = [
  "frame-support",
  "frame-system",
  "pallet-balances",
+ "pallet-transaction-payment",
  "parity-scale-codec",
  "scale-info",
  "slh-dsa",
  "sp-core",
  "sp-io",
  "sp-pq-verify",
+ "sp-runtime",
+]
+
+[[package]]
+name = "pallet-transaction-payment"
+version = "52.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "46c43dba0ef946faf4186aece8577a440cca391bd67251f9f47bd9a52da3f8c5"
+dependencies = [
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "log",
+ "parity-scale-codec",
+ "scale-info",
+ "serde",
+ "sp-io",
  "sp-runtime",
 ]
 

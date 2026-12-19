@@ -53,6 +53,29 @@ Dated, append-only log of what was done.
 - **Step 6 (`pq-sign`):** keygen/address/sign-attach/sign-tx CLI.
 - README, drafts/forum-reply-19829.md, CI workflow, rustfmt.toml done.
 
+## 2026-12-19 (v0-alpha.1 — follow-up fixes)
+
+- **Extension ordering (merge + first placement).** Re-read `pallet-verify-signature`
+  and the tuple `validate`/`ImplicationParts` encoding in `../polkadot-sdk-ref`,
+  then **merged `EnforcePqMode` + `AuthorizePq` into one `PqAuthorize`** placed
+  **FIRST**, ahead of `CheckNonce`, `CheckMortality`, `CheckGenesis`,
+  `ChargeTransactionPayment`. It now verifies over the full inherited implication,
+  so nonce/mortality/genesis/tip are all signed. **Removed the nonce-in-message
+  workaround** (`authorize_tx_message` deleted). See DECISIONS D7.
+- **Mock runtime** gained `pallet-transaction-payment` + a real `TxExtension`
+  tuple. New/updated tests: PQ tx **pays the expected fee** (asserted from the
+  `TransactionFeePaid` event), **CheckNonce increments**, **replay → `Stale`**,
+  **changing tip after signing → `BadProof`**, **changing mortality → `BadProof`**,
+  plus the originals (classic reject, pure-PQ, leaving PqOnly, lock preserved,
+  malformed). 11 passed, 1 ignored.
+- **Benchmarks:** `proof_size` was an arbitrary `4096` placeholder; fixed to the
+  real reads — `PqBinding` (~204 B incl. trie allowance) + genesis `BlockHash(0)`
+  (~160 B) ⇒ ~364 B for `pq_authorize`. Added an **extrinsic length overhead**
+  breakdown (+7 893 B bound / +7 926 B pure-PQ). frame-omni-bencher **not** run (no
+  benchmarking runtime wasm; > 2 h to stand up) → weights labelled "indicative,
+  mock-derived".
+- Updated BENCHMARKS.md, DECISIONS.md (D7), README, BYPASS.md, forum draft.
+
 ### Known not-done / deferred
 - Host function not wired into a node binary (interface only).
 - Dev chain (stretch Step 7): not built — `AuthorizePq` + pallet are exercised via

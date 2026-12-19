@@ -1,11 +1,14 @@
 // EXPERIMENTAL, UNAUDITED, TESTNET-ONLY.
 //
-// Mock runtime: System + Balances + PqGuard, using `AccountId32` so pure-PQ
-// account derivation (`blake2_256(..)`) yields a real account id.
+// Mock runtime: System + Balances + TransactionPayment + PqGuard, using
+// `AccountId32`. Defines the real transaction-extension pipeline with
+// `PqAuthorize` placed FIRST, ahead of CheckNonce / CheckMortality /
+// CheckGenesis / ChargeTransactionPayment.
 #![cfg(test)]
 
-use crate as pallet_pq_guard;
-use frame_support::derive_impl;
+use crate::{self as pallet_pq_guard, extensions::PqAuthorize};
+use frame_support::{derive_impl, traits::ConstU8, weights::IdentityFee};
+use pallet_transaction_payment::FungibleAdapter;
 use sp_runtime::{traits::IdentityLookup, AccountId32, BuildStorage};
 
 pub type Balance = u64;
@@ -15,6 +18,7 @@ frame_support::construct_runtime!(
 	pub enum Test {
 		System: frame_system,
 		Balances: pallet_balances,
+		TransactionPayment: pallet_transaction_payment,
 		PqGuard: pallet_pq_guard,
 	}
 );
@@ -30,11 +34,32 @@ impl frame_system::Config for Test {
 #[derive_impl(pallet_balances::config_preludes::TestDefaultConfig)]
 impl pallet_balances::Config for Test {
 	type AccountStore = System;
+	type Balance = Balance;
+}
+
+#[derive_impl(pallet_transaction_payment::config_preludes::TestDefaultConfig)]
+impl pallet_transaction_payment::Config for Test {
+	type RuntimeEvent = RuntimeEvent;
+	type OnChargeTransaction = FungibleAdapter<Balances, ()>;
+	type WeightToFee = IdentityFee<Balance>;
+	type LengthToFee = IdentityFee<Balance>;
+	type OperationalFeeMultiplier = ConstU8<5>;
 }
 
 impl pallet_pq_guard::Config for Test {
 	type WeightInfo = ();
 }
+
+/// The runtime's transaction-extension pipeline. `PqAuthorize` is FIRST so its
+/// signature commits to the nonce, mortality, genesis and tip of everything that
+/// follows.
+pub type TxExtension = (
+	PqAuthorize<Test>,
+	frame_system::CheckNonce<Test>,
+	frame_system::CheckMortality<Test>,
+	frame_system::CheckGenesis<Test>,
+	pallet_transaction_payment::ChargeTransactionPayment<Test>,
+);
 
 pub fn new_test_ext() -> sp_io::TestExternalities {
 	let t = frame_system::GenesisConfig::<Test>::default().build_storage().unwrap();

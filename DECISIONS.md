@@ -77,14 +77,43 @@ Each entry: options considered, choice, why, and how to reverse it.
   Distinct tags prevent a PoP signature being replayed as a tx signature and vice
   versa. `genesis_hash` binds signatures to one chain (anti cross-chain replay).
 
+## D7 — one merged extension, placed FIRST (changed in v0-alpha.1)
+
+- **Was (v0-alpha):** two extensions, `EnforcePqMode` then `AuthorizePq`, with
+  `AuthorizePq` placed **last** so its signed payload was just `(ext_version, call)`.
+  Replay was handled by a bespoke "fold the nonce into the signed message" hack,
+  and mortality/genesis/tip were **not** covered by the PQ signature.
+- **Now:** a single `PqAuthorize` extension placed **FIRST** in the tuple, ahead of
+  `CheckNonce`, `CheckMortality`, `CheckGenesis`, `ChargeTransactionPayment`.
+- **Why:** when an authorizing extension is first, its `inherited_implication`
+  already contains the call plus the explicit *and* implicit data of every
+  following extension. Verifying the PQ signature over that implication means the
+  **nonce, mortality era (+ its block hash), genesis hash and tip are all signed**
+  with no special-casing — exactly how the legacy signed-extrinsic payload works,
+  and what the forum thread asked for. This let us **delete the nonce-in-message
+  workaround**: replay is now rejected by the normal `CheckNonce` (`Stale`), and
+  tampering with tip or mortality after signing fails verification (`BadProof`).
+  Merging the two extensions into one also matches "the switch belongs on the
+  signer": the same code that authorizes a general tx also rejects a classic-signed
+  tx from a `PqOnly` account (`BadSigner`), by inspecting the already-`Signed`
+  origin it receives on the classic path.
+- **Verified against source:** `pallet-verify-signature`'s extension (first in its
+  pipeline, `inherited_implication.using_encoded(blake2_256)`) and the tuple
+  `validate`/`ImplicationParts` encoding in
+  `sp-runtime/.../transaction_extension/mod.rs` (`../polkadot-sdk-ref`).
+- **Reverse:** split back into two extensions and/or move ordering; but then the
+  signer payload no longer covers the following extensions and the nonce hack
+  would have to return. Not recommended.
+
 ---
 
 ## Open design questions hit (for the forum / RFC 165)
 
 1. **Where to enforce "PQ-only".** RFC-thread consensus is that it must bind the
-   transaction *signer*, not a call filter. We enforce it in a `TransactionExtension`
-   (`EnforcePqMode`) — see `pallets/pq-guard`. Open: is a transaction extension what
-   "proxy-like" (bkchr) meant, or is a `pallet-proxy` variant preferred?
+   transaction *signer*, not a call filter. We enforce it in a single
+   `TransactionExtension` (`PqAuthorize`, placed first; see D7). Open: is a
+   transaction extension what "proxy-like" (bkchr) meant, or is a `pallet-proxy`
+   variant preferred?
 2. **Pure-PQ address derivation.** `account = blake2_256(b"pq:slh-dsa-shake-128s:v0" || public)`.
    Open: should this be standardized in RFC 165 alongside a BIP39 hard-derivation path?
 3. **Known bypasses** of a signer-only switch (proxies, permits, 7702, precompiles) —

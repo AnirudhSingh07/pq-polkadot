@@ -1,14 +1,14 @@
 // EXPERIMENTAL, UNAUDITED, TESTNET-ONLY.
 //
-// frame-benchmarking v2 benchmarks for pallet-pq-guard and its extensions.
-// The dominant cost is one SLH-DSA-SHAKE-128s verify in `attach` (PoP) and in
-// the `AuthorizePq` extension (per transaction).
+// frame-benchmarking v2 benchmarks for pallet-pq-guard and the merged
+// `PqAuthorize` extension. The dominant cost is one SLH-DSA-SHAKE-128s verify in
+// `attach` (PoP) and in `pq_authorize` (per general transaction).
 #![cfg(feature = "runtime-benchmarks")]
 
 extern crate alloc;
 use super::*;
-use crate::extensions::{AuthorizePq, EnforcePqMode};
-use alloc::vec;
+use crate::extensions::PqAuthorize;
+use alloc::{vec, vec::Vec};
 use frame_benchmarking::v2::*;
 use frame_support::{dispatch::GetDispatchInfo, traits::OriginTrait, BoundedVec};
 use frame_system::RawOrigin;
@@ -16,6 +16,7 @@ use slh_dsa::{
 	signature::{Keypair, Signer},
 	Shake128s, SigningKey,
 };
+use sp_pq_verify::pq_message;
 use sp_runtime::{
 	generic::ExtensionVersion,
 	traits::{AsTransactionAuthorizedOrigin, DispatchInfoOf, DispatchTransaction, Dispatchable},
@@ -54,6 +55,28 @@ where
 mod benchmarks {
 	use super::*;
 
+	fn do_attach<T: Config>(seed: u8, acc: [u8; 32]) -> T::AccountId
+	where
+		T::AccountId: AsRef<[u8]> + codec::Decode,
+	{
+		let (sk, pk) = kp(seed);
+		let who = account_from_bytes::<T>(acc);
+		let genesis = genesis_hash::<T>();
+		let pop = sk
+			.sign(&attach_pop_message(&genesis, who.as_ref(), &pk))
+			.to_bytes()
+			.as_slice()
+			.to_vec();
+		Pallet::<T>::attach(
+			RawOrigin::Signed(who.clone()).into(),
+			SCHEME,
+			pk.try_into().unwrap(),
+			pop.try_into().unwrap(),
+		)
+		.expect("attach");
+		who
+	}
+
 	#[benchmark]
 	fn attach() -> Result<(), BenchmarkError> {
 		let (sk, pk) = kp(1);
@@ -76,20 +99,7 @@ mod benchmarks {
 
 	#[benchmark]
 	fn set_mode() -> Result<(), BenchmarkError> {
-		let (sk, pk) = kp(2);
-		let who = account_from_bytes::<T>([8u8; 32]);
-		let genesis = genesis_hash::<T>();
-		let pop = sk
-			.sign(&attach_pop_message(&genesis, who.as_ref(), &pk))
-			.to_bytes()
-			.as_slice()
-			.to_vec();
-		Pallet::<T>::attach(
-			RawOrigin::Signed(who.clone()).into(),
-			SCHEME,
-			pk.try_into().unwrap(),
-			pop.try_into().unwrap(),
-		)?;
+		let who = do_attach::<T>(2, [8u8; 32]);
 
 		#[extrinsic_call]
 		_(RawOrigin::Signed(who.clone()), Mode::PqOnly);
@@ -100,20 +110,7 @@ mod benchmarks {
 
 	#[benchmark]
 	fn detach() -> Result<(), BenchmarkError> {
-		let (sk, pk) = kp(3);
-		let who = account_from_bytes::<T>([9u8; 32]);
-		let genesis = genesis_hash::<T>();
-		let pop = sk
-			.sign(&attach_pop_message(&genesis, who.as_ref(), &pk))
-			.to_bytes()
-			.as_slice()
-			.to_vec();
-		Pallet::<T>::attach(
-			RawOrigin::Signed(who.clone()).into(),
-			SCHEME,
-			pk.try_into().unwrap(),
-			pop.try_into().unwrap(),
-		)?;
+		let who = do_attach::<T>(3, [9u8; 32]);
 
 		#[extrinsic_call]
 		_(RawOrigin::Signed(who.clone()));
@@ -122,26 +119,11 @@ mod benchmarks {
 		Ok(())
 	}
 
-	/// Weight of the `EnforcePqMode` check on the passing (Attached) path, which
-	/// performs the storage read (worst case before rejection).
+	/// Classic-signed passthrough: the `PqOnly` storage read on an Attached account.
 	#[benchmark]
 	fn enforce_pq_mode() -> Result<(), BenchmarkError> {
-		let (sk, pk) = kp(4);
-		let who = account_from_bytes::<T>([10u8; 32]);
-		let genesis = genesis_hash::<T>();
-		let pop = sk
-			.sign(&attach_pop_message(&genesis, who.as_ref(), &pk))
-			.to_bytes()
-			.as_slice()
-			.to_vec();
-		Pallet::<T>::attach(
-			RawOrigin::Signed(who.clone()).into(),
-			SCHEME,
-			pk.try_into().unwrap(),
-			pop.try_into().unwrap(),
-		)?;
-
-		let ext = EnforcePqMode::<T>::new();
+		let who = do_attach::<T>(4, [10u8; 32]);
+		let ext = PqAuthorize::<T>::disabled();
 		let call: T::RuntimeCall = frame_system::Call::remark { remark: vec![] }.into();
 		let info = call.get_dispatch_info();
 		let origin = <T::RuntimeCall as Dispatchable>::RuntimeOrigin::signed(who);
@@ -154,25 +136,25 @@ mod benchmarks {
 		Ok(())
 	}
 
-	/// Weight of `AuthorizePq` — one PQ verify + origin set.
+	/// General-transaction PQ authorization: one verify + origin set.
 	#[benchmark]
-	fn authorize_pq() -> Result<(), BenchmarkError> {
+	fn pq_authorize() -> Result<(), BenchmarkError> {
 		let (sk, pk) = kp(5);
-		let acc_bytes = derive_pure_pq_account(&pk);
-		let account = account_from_bytes::<T>(acc_bytes);
+		let account = account_from_bytes::<T>(derive_pure_pq_account(&pk));
 
 		let call: T::RuntimeCall = frame_system::Call::remark { remark: vec![] }.into();
 		let info: DispatchInfoOf<T::RuntimeCall> = call.get_dispatch_info();
 		let ext_version: ExtensionVersion = 0;
 		let genesis = genesis_hash::<T>();
+		// Standalone `validate_only` wraps the implication as
+		// TxBaseImplication((ext_version, call)).
 		let core = (ext_version, &call).encode();
-		let nonce = frame_system::Pallet::<T>::account_nonce(&account);
-		let msg = authorize_tx_message(SCHEME, &genesis, &core, &nonce.encode());
+		let msg = pq_message(SCHEME, &genesis, &core);
 		let sig = sk.sign(&msg).to_bytes().as_slice().to_vec();
 
 		let public: BoundedVec<_, _> = pk.try_into().unwrap();
 		let signature: BoundedVec<_, _> = sig.try_into().unwrap();
-		let ext = AuthorizePq::<T>::authorize(account.clone(), SCHEME, Some(public), signature);
+		let ext = PqAuthorize::<T>::authorize(account.clone(), SCHEME, Some(public), signature);
 		let origin = <T::RuntimeCall as Dispatchable>::RuntimeOrigin::none();
 
 		#[block]

@@ -27,6 +27,7 @@ slh-dsa = { workspace = true, optional = true }
 [dev-dependencies]
 sp-io = { workspace = true, features = ["std"] }
 pallet-balances = { workspace = true, features = ["std"] }
+pallet-transaction-payment = { workspace = true, features = ["std"] }
 slh-dsa = { workspace = true }
 
 [features]
