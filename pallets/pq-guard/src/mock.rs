@@ -33,7 +33,6 @@ impl pallet_balances::Config for Test {
 }
 
 impl pallet_pq_guard::Config for Test {
-	type RuntimeEvent = RuntimeEvent;
 	type WeightInfo = ();
 }
 

@@ -4,9 +4,13 @@
 #![cfg(test)]
 
 use crate::{
-	authorize_tx_message, derive_pure_pq_account, extensions::{AuthorizePq, EnforcePqMode},
-	genesis_hash, mock::*, pallet::MaxPublicLen, pallet::MaxSigLen, Mode, PqBinding,
-	SCHEME_SLH_DSA_SHAKE_128S,
+	authorize_tx_message, derive_pure_pq_account,
+	extensions::{AuthorizePq, EnforcePqMode},
+	genesis_hash,
+	mock::*,
+	pallet::MaxPublicLen,
+	pallet::MaxSigLen,
+	Mode, PqBinding, SCHEME_SLH_DSA_SHAKE_128S,
 };
 use codec::Encode;
 use frame_support::{
@@ -37,7 +41,8 @@ type PqError = TransactionValidityError;
 
 fn keypair(seed_byte: u8) -> (SigningKey<Shake128s>, Vec<u8>) {
 	let seed = [seed_byte; 48];
-	let sk = SigningKey::<Shake128s>::slh_keygen_internal(&seed[0..16], &seed[16..32], &seed[32..48]);
+	let sk =
+		SigningKey::<Shake128s>::slh_keygen_internal(&seed[0..16], &seed[16..32], &seed[32..48]);
 	let pk = sk.verifying_key().to_bytes().as_slice().to_vec();
 	(sk, pk)
 }
@@ -90,12 +95,7 @@ fn pq_pipeline(
 fn attach(who: &AccountId32, sk: &SigningKey<Shake128s>, pk: &[u8]) {
 	let genesis = genesis_hash::<Test>();
 	let pop = sign(sk, &crate::attach_pop_message(&genesis, who.as_ref(), pk));
-	assert_ok!(PqGuard::attach(
-		RawOrigin::Signed(who.clone()).into(),
-		SCHEME,
-		bpk(pk),
-		bsig(&pop)
-	));
+	assert_ok!(PqGuard::attach(RawOrigin::Signed(who.clone()).into(), SCHEME, bpk(pk), bsig(&pop)));
 }
 
 // ---- Test 1: attach + proof-of-possession ----
@@ -291,7 +291,13 @@ fn t6_leaving_pqonly_requires_pq_origin() {
 		let call = RuntimeCall::PqGuard(crate::Call::set_mode { mode: Mode::Attached });
 		let info = call.get_dispatch_info();
 		let blocked = (EnforcePqMode::<Test>::new(), AuthorizePq::<Test>::Disabled)
-			.dispatch_transaction(RawOrigin::Signed(who.clone()).into(), call, &info, 0, EXT_VERSION);
+			.dispatch_transaction(
+				RawOrigin::Signed(who.clone()).into(),
+				call,
+				&info,
+				0,
+				EXT_VERSION,
+			);
 		assert_eq!(blocked, Err(PqError::Invalid(InvalidTransaction::BadSigner)));
 		assert_eq!(PqBinding::<Test>::get(&who).unwrap().mode, Mode::PqOnly);
 
@@ -337,7 +343,12 @@ fn t7_malformed_inputs_fail() {
 		// Wrong public-key length on attach.
 		let pop = sign(&sk, b"x");
 		assert_eq!(
-			PqGuard::attach(RawOrigin::Signed(who.clone()).into(), SCHEME, bpk(&pk[..31]), bsig(&pop)),
+			PqGuard::attach(
+				RawOrigin::Signed(who.clone()).into(),
+				SCHEME,
+				bpk(&pk[..31]),
+				bsig(&pop)
+			),
 			Err(crate::Error::<Test>::BadPublicLength.into())
 		);
 		// Unsupported scheme.

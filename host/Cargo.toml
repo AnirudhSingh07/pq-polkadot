@@ -1,0 +1,22 @@
+[package]
+name = "pq-guard-host"
+description = "Feature-gated SLH-DSA-SHAKE-128s host function (sp-runtime-interface) for pq-polkadot. EXPERIMENTAL, UNAUDITED, TESTNET-ONLY."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+sp-runtime-interface = { workspace = true }
+sp-pq-verify = { workspace = true }
+
+[dev-dependencies]
+slh-dsa = { workspace = true }
+
+[features]
+default = ["std"]
+std = ["sp-runtime-interface/std", "sp-pq-verify/std"]
+# When enabled, the runtime-side verifier calls the host function instead of the
+# in-runtime verifier. Default is in-runtime.
+pq-host = []

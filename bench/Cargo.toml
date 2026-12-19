@@ -1,0 +1,40 @@
+[package]
+name = "pq-bench"
+description = "Native + wasm verify/sign benchmarks for pq-polkadot. EXPERIMENTAL, UNAUDITED, TESTNET-ONLY."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sp-pq-verify = { workspace = true, features = ["std"] }
+slh-dsa = { workspace = true }
+hex = "0.4"
+
+[dev-dependencies]
+criterion = "0.5"
+
+[build-dependencies]
+slh-dsa = { workspace = true }
+
+[[bin]]
+name = "gen-vector"
+path = "src/bin/gen_vector.rs"
+
+[[bin]]
+name = "wasm-runner"
+path = "src/bin/wasm_runner.rs"
+required-features = ["wasmtime-runner"]
+
+[[bench]]
+name = "verify"
+harness = false
+
+[features]
+wasmtime-runner = ["dep:wasmtime"]
+
+[dependencies.wasmtime]
+version = "27"
+optional = true
+default-features = false
+features = ["cranelift", "runtime"]

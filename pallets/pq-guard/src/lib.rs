@@ -19,12 +19,12 @@ pub mod extensions;
 pub mod weights;
 pub use weights::WeightInfo;
 
+#[cfg(feature = "runtime-benchmarks")]
+mod benchmarking;
 #[cfg(test)]
 mod mock;
 #[cfg(test)]
 mod tests;
-#[cfg(feature = "runtime-benchmarks")]
-mod benchmarking;
 
 pub use pallet::*;
 
@@ -39,8 +39,16 @@ pub const SCHEME_SLH_DSA_SHAKE_128S: u8 = SlhDsaShake128s::SCHEME_ID;
 /// One-way account mode. `Hybrid` is defined for forward-compatibility but only
 /// `Attached` and `PqOnly` are enforced in v0.
 #[derive(
-	Clone, Copy, PartialEq, Eq, Encode, Decode, codec::DecodeWithMemTracking, scale_info::TypeInfo,
-	codec::MaxEncodedLen, Debug,
+	Clone,
+	Copy,
+	PartialEq,
+	Eq,
+	Encode,
+	Decode,
+	codec::DecodeWithMemTracking,
+	scale_info::TypeInfo,
+	codec::MaxEncodedLen,
+	Debug,
 )]
 pub enum Mode {
 	/// A PQ key is bound; classic (curve) signing still authorizes.
@@ -147,9 +155,7 @@ pub mod pallet {
 	pub struct Pallet<T>(_);
 
 	#[pallet::config]
-	pub trait Config: frame_system::Config {
-		/// The overarching event type.
-		type RuntimeEvent: From<Event<Self>> + IsType<<Self as frame_system::Config>::RuntimeEvent>;
+	pub trait Config: frame_system::Config<RuntimeEvent: From<Event<Self>>> {
 		/// Weight information.
 		type WeightInfo: WeightInfo;
 	}

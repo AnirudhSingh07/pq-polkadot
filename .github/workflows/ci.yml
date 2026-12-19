@@ -1,0 +1,57 @@
+# EXPERIMENTAL, UNAUDITED, TESTNET-ONLY.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  test:
+    name: build + test (workspace)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Install protoc (some sdk crates need it)
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Formatting
+        run: cargo fmt --all --check
+      - name: Build (workspace)
+        run: cargo build --workspace --locked
+      - name: Test (workspace)
+        run: cargo test --workspace --locked
+
+  wasm:
+    name: wasm32 no_std build (sp-pq-verify)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Build sp-pq-verify for wasm32 (no_std)
+        run: cargo build -p sp-pq-verify --target wasm32-unknown-unknown --no-default-features
+      - name: Build wasm-verify bench module
+        run: cargo build --release --manifest-path bench/wasm-verify/Cargo.toml --target wasm32-unknown-unknown
+
+  benchmarks-build:
+    name: pallet benchmarks compile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install protoc
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Check runtime-benchmarks feature compiles
+        run: cargo check -p pallet-pq-guard --features runtime-benchmarks --locked

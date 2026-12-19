@@ -10,7 +10,7 @@ use super::*;
 use crate::extensions::{AuthorizePq, EnforcePqMode};
 use alloc::vec;
 use frame_benchmarking::v2::*;
-use frame_support::{traits::OriginTrait, BoundedVec};
+use frame_support::{dispatch::GetDispatchInfo, traits::OriginTrait, BoundedVec};
 use frame_system::RawOrigin;
 use slh_dsa::{
 	signature::{Keypair, Signer},
@@ -18,7 +18,7 @@ use slh_dsa::{
 };
 use sp_runtime::{
 	generic::ExtensionVersion,
-	traits::{AsTransactionAuthorizedOrigin, DispatchInfoOf, Dispatchable, TransactionExtension},
+	traits::{AsTransactionAuthorizedOrigin, DispatchInfoOf, DispatchTransaction, Dispatchable},
 	transaction_validity::TransactionSource,
 };
 
@@ -59,7 +59,11 @@ mod benchmarks {
 		let (sk, pk) = kp(1);
 		let who = account_from_bytes::<T>([7u8; 32]);
 		let genesis = genesis_hash::<T>();
-		let pop = sk.sign(&attach_pop_message(&genesis, who.as_ref(), &pk)).to_bytes().as_slice().to_vec();
+		let pop = sk
+			.sign(&attach_pop_message(&genesis, who.as_ref(), &pk))
+			.to_bytes()
+			.as_slice()
+			.to_vec();
 		let public: BoundedVec<_, _> = pk.try_into().unwrap();
 		let sig: BoundedVec<_, _> = pop.try_into().unwrap();
 
@@ -75,7 +79,11 @@ mod benchmarks {
 		let (sk, pk) = kp(2);
 		let who = account_from_bytes::<T>([8u8; 32]);
 		let genesis = genesis_hash::<T>();
-		let pop = sk.sign(&attach_pop_message(&genesis, who.as_ref(), &pk)).to_bytes().as_slice().to_vec();
+		let pop = sk
+			.sign(&attach_pop_message(&genesis, who.as_ref(), &pk))
+			.to_bytes()
+			.as_slice()
+			.to_vec();
 		Pallet::<T>::attach(
 			RawOrigin::Signed(who.clone()).into(),
 			SCHEME,
@@ -95,7 +103,11 @@ mod benchmarks {
 		let (sk, pk) = kp(3);
 		let who = account_from_bytes::<T>([9u8; 32]);
 		let genesis = genesis_hash::<T>();
-		let pop = sk.sign(&attach_pop_message(&genesis, who.as_ref(), &pk)).to_bytes().as_slice().to_vec();
+		let pop = sk
+			.sign(&attach_pop_message(&genesis, who.as_ref(), &pk))
+			.to_bytes()
+			.as_slice()
+			.to_vec();
 		Pallet::<T>::attach(
 			RawOrigin::Signed(who.clone()).into(),
 			SCHEME,
@@ -117,7 +129,11 @@ mod benchmarks {
 		let (sk, pk) = kp(4);
 		let who = account_from_bytes::<T>([10u8; 32]);
 		let genesis = genesis_hash::<T>();
-		let pop = sk.sign(&attach_pop_message(&genesis, who.as_ref(), &pk)).to_bytes().as_slice().to_vec();
+		let pop = sk
+			.sign(&attach_pop_message(&genesis, who.as_ref(), &pk))
+			.to_bytes()
+			.as_slice()
+			.to_vec();
 		Pallet::<T>::attach(
 			RawOrigin::Signed(who.clone()).into(),
 			SCHEME,
@@ -132,7 +148,7 @@ mod benchmarks {
 
 		#[block]
 		{
-			ext.validate(origin, &call, &info, 0, (), &(), TransactionSource::External)
+			ext.validate_only(origin, &call, &info, 0, TransactionSource::External, 0)
 				.expect("passes for attached account");
 		}
 		Ok(())
@@ -162,7 +178,7 @@ mod benchmarks {
 		#[block]
 		{
 			let (_, _, o) = ext
-				.validate(origin, &call, &info, 0, (), &(ext_version, &call), TransactionSource::External)
+				.validate_only(origin, &call, &info, 0, TransactionSource::External, ext_version)
 				.expect("valid PQ signature authorizes");
 			assert!(o.is_transaction_authorized());
 		}

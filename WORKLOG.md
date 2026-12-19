@@ -33,12 +33,29 @@ Dated, append-only log of what was done.
   verify-differential checks). First 6 tests pass; differential rewritten to
   bound the slow "s"-variant signing.
 
-### TODO (remaining for v0-alpha)
-- Confirm wasm32 `--no-default-features` build of `sp-pq-verify` + CI job.
-- `pq-sign` CLI (Step 6).
-- `pallet-pq-guard` + `EnforcePqMode` / `AuthorizePq` extensions + mock runtime
-  + integration tests 1–7 + benchmarks (Step 5).
-- Host function crate (Step 4).
-- Benchmarks + `BENCHMARKS.md` + `bench/run.sh` (Step 3).
-- README, BYPASS.md, drafts/forum-reply-19829.md, CI workflow.
-- Optional: dev chain (Step 7).
+- **wasm32** `--no-default-features` build of `sp-pq-verify`: green. CI job added.
+  riscv/PolkaVM: not attempted (toolchain not installed) — recorded as optional.
+- **Step 5 (`pallet-pq-guard`):** implemented against polkadot-sdk 2612 (individual
+  crates frame-support/system 51, sp-* 51/45, pallet-balances 53, frame-benchmarking
+  52). Studied the real `TransactionExtension` trait, `pallet-verify-signature`,
+  `DispatchTransaction`, and the tuple implication encoding in `../polkadot-sdk-ref`.
+  `EnforcePqMode` + `AuthorizePq` + mock runtime (AccountId32) + **integration tests
+  1–7 all passing** + frame-benchmarking v2 benchmarks + `BYPASS.md`.
+  Pipeline ordering verified: `AuthorizePq` is last, so its signed payload is
+  exactly `encode((ext_version, call))`; nonce folded in for replay protection.
+- **Step 4 (host):** `#[runtime_interface]` `slh_dsa_shake128s_verify` (pass-by
+  wrappers; `pk: &[u8;32]`), unit-tested natively, plus a `pq-host`-gated
+  runtime-side wrapper. **Node wiring pending** (off critical path).
+- **Step 3 (benchmarks):** native criterion (verify ~399 µs, sign ~396 ms) + a
+  wasmtime harness over a wasm32 cdylib (verify ~784 µs). `bench/run.sh`,
+  `BENCHMARKS.md`, `bench/results/*.json`. Weight `PQ_VERIFY_REF_TIME` set from the
+  wasm figure.
+- **Step 6 (`pq-sign`):** keygen/address/sign-attach/sign-tx CLI.
+- README, drafts/forum-reply-19829.md, CI workflow, rustfmt.toml done.
+
+### Known not-done / deferred
+- Host function not wired into a node binary (interface only).
+- Dev chain (stretch Step 7): not built — `AuthorizePq` + pallet are exercised via
+  the mock runtime + `DispatchTransaction`, which covers the same code paths.
+- Weights are indicative (not `frame-omni-bencher` on a benchmarking runtime).
+- No SS58/BIP39 in the CLI (raw seed only).

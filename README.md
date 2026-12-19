@@ -1,35 +1,103 @@
 # pq-polkadot
 
-> ⚠️ **EXPERIMENTAL, UNAUDITED, TESTNET-ONLY.** Do not use with real funds or keys.
+> ⚠️ **EXPERIMENTAL, UNAUDITED, TESTNET-ONLY.** Do not use with real funds or
+> keys. Nothing here has been audited. Signatures, storage layouts, and
+> transaction formats may change without notice.
 
 Post-quantum account support for the Polkadot SDK, starting with
-**SLH-DSA-SHAKE-128s (FIPS 205)**. A reference implementation and test bed for the
-open questions in draft [RFC 165](https://github.com/polkadot-fellows/RFCs/pull/165)
-(SLH-DSA host call; FN-DSA and hybrids later) and the forum discussion on a one-way
-**"PQ-only" account switch** enforced on the transaction signer.
+**SLH-DSA-SHAKE-128s (FIPS 205)**. This is a reference implementation and test
+bed for the open questions in draft
+[RFC 165](https://github.com/polkadot-fellows/RFCs/pull/165) (an SLH-DSA host
+call now; FN-DSA / hybrids later) and the forum discussion on a one-way
+**"PQ-only" account switch** that must be enforced on the *transaction signer*.
 
-No fork of polkadot-sdk / sp-core / sp-runtime and no change to `MultiSignature`:
-everything here is new crates + a FRAME pallet + transaction extensions built on the
-public SDK APIs, depending on `polkadot-sdk 2612.0.0` from crates.io.
+No fork of `polkadot-sdk` / `sp-core` / `sp-runtime`, and no change to
+`MultiSignature`: everything is new crates + a FRAME pallet + transaction
+extensions built on the public SDK APIs, depending on individual `frame-*` /
+`sp-*` crates from **crates.io** pinned to the versions the `polkadot-sdk 2612.0.0`
+umbrella (stable2026-12) depends on. Scheme-agnostic, so FN-DSA (Falcon) can be
+added later as another scheme id + `PqVerify` impl.
 
-This README is filled out as the deliverable lands. See `WORKLOG.md`,
-`DECISIONS.md`, and (for the known gaps) `pallets/pq-guard/BYPASS.md`.
+## What's here
 
-## Status
+| crate | what |
+|---|---|
+| `crates/sp-pq-verify` | `no_std` `PqVerify` trait + `SlhDsaShake128s` impl + domain-separated `pq_message`. wasm-clean. |
+| `crates/pq-sign` | `pq-sign` CLI: keygen / address / sign-attach / sign-tx. |
+| `pallets/pq-guard` | FRAME pallet (`attach`/`set_mode`/`detach`) + `EnforcePqMode` & `AuthorizePq` transaction extensions + mock runtime + benchmarks. |
+| `host/` | feature-gated SLH-DSA host function (`sp-runtime-interface`). |
+| `bench/` | native (criterion) + wasm (wasmtime) verify benchmarks; `./bench/run.sh`. |
+| `vectors/` | NIST ACVP SLH-DSA-SHAKE-128s sigVer vectors (checked in, with source + SHA-256). |
 
-- [x] `sp-pq-verify` — `PqVerify` trait + SLH-DSA-SHAKE-128s, `no_std`, wasm-clean,
-      NIST ACVP conformance + 1000-iteration differential tests.
-- [ ] `pq-sign` CLI
-- [ ] `pallet-pq-guard` + `EnforcePqMode` / `AuthorizePq` extensions + benchmarks
-- [ ] host function crate
-- [ ] benchmarks + `BENCHMARKS.md`
+## Design (≈15 lines)
+
+- An account **binds** a PQ public key with `attach(scheme, public, pop_sig)`,
+  proving possession via a PQ signature over `b"pq-attach:v0" || genesis || who || public`.
+- `set_mode(mode)` moves between `Attached`, `Hybrid` (defined, not enforced in
+  v0) and **`PqOnly`**. Entering `PqOnly` is allowed from the curve key.
+- **`EnforcePqMode`** (transaction extension) rejects any classic-signed
+  transaction whose signer is in `PqOnly` mode — enforced on the *signer*, not as
+  a call filter. It is placed *before* `AuthorizePq`.
+- **`AuthorizePq`** (transaction extension) authorizes a *general transaction*
+  with a PQ signature over `pq_message(scheme, genesis, (ext_version, call) || nonce)`,
+  then sets the origin to `Signed(account)`. Leaving `PqOnly` / `detach` is only
+  reachable this way, because the classic path is blocked upstream.
+- A **pure-PQ account** needs no binding: its id is
+  `blake2_256(b"pq:slh-dsa-shake-128s:v0" || public)`.
+- Replay is prevented by folding the account nonce into the signed message and
+  bumping it on `prepare`; the genesis hash binds signatures to one chain.
+- Verification goes through one `pq_verify_dispatch` seam (in-runtime by default,
+  or the `pq-host` host function), so a new scheme is one `match` arm + one
+  `PqVerify` impl.
+
+## 5-minute quick start
+
+```bash
+# 1. crypto crate: ACVP conformance + differential + wasm build
+cargo test -p sp-pq-verify
+cargo build -p sp-pq-verify --target wasm32-unknown-unknown --no-default-features
+
+# 2. the pallet: integration tests 1-7 (classic reject, PQ accept, replay, ...)
+cargo test -p pallet-pq-guard        # ~1 min (SLH-DSA signing is slow)
+
+# 3. the CLI
+cargo run -p pq-sign -- keygen --seed $(python3 -c "print('5a'*48)")
+cargo run -p pq-sign -- address --seed $(python3 -c "print('5a'*48)")
+
+# 4. benchmarks (native + wasm), one command -> bench/results/*.json
+./bench/run.sh
+```
+
+See `BENCHMARKS.md` for numbers (native verify ≈ 399 µs, wasm verify ≈ 784 µs,
+signature 7 856 B on an Apple M1).
+
+## Deliberately NOT done (v0)
+
+- **Not PQ-secure, only "PQ-only for the transaction signer."** A classically
+  held key can still move a `PqOnly` account via paths that are not that
+  account's top-level signature: pre-existing proxies, EIP-2612 permits, EIP-7702
+  relays, the `sr25519Verify` precompile, scheduler/multisig. Each is listed in
+  [`pallets/pq-guard/BYPASS.md`](pallets/pq-guard/BYPASS.md).
+- **No FN-DSA / ML-DSA** yet (scheme id 2 reserved); no sr25519+FN-DSA hybrid
+  enforcement (`Hybrid` is defined only).
+- **Host function not wired into a node** (compiling, unit-tested interface only).
+- **No SS58 / BIP39 derivation** in the CLI (raw 48-byte seed only) — an open
+  question for RFC 165.
+- **Weights are indicative**, not produced by `frame-omni-bencher` on a
+  benchmarking runtime (dev chain is a stretch goal).
+- Not audited. Not for mainnet. Not for real keys.
 
 ## Credits
 
-Draft RFC 165 (Jeff Burdges); the forum discussion by Bastian Köcher (`@bkchr`) and
-Zealynx (`@Zealynx`); prior PQ benchmarking by Raman Singh
-([github.com/singhraman84](https://github.com/singhraman84)).
+- Draft **RFC 165** — **Jeff Burdges** (the SLH-DSA host call, FN-DSA, and the
+  sr25519+FN-DSA hybrid design this builds toward).
+- **Bastian Köcher** (`@bkchr`, Parity) — the "proxy-like" suggestion.
+- **Zealynx** — the one-way "PQ-only" switch enforced on the transaction signer.
+- Prior PQ benchmarking by **Raman Singh**
+  ([github.com/singhraman84](https://github.com/singhraman84)).
+
+Crypto by RustCrypto `slh-dsa` (primary) with `fips205` as a differential oracle.
 
 ## License
 
-Apache-2.0.
+Apache-2.0. See [LICENSE](LICENSE).

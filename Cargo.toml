@@ -4,11 +4,12 @@
 resolver = "2"
 members = [
     "crates/sp-pq-verify",
-    # "crates/pq-sign",
+    "crates/pq-sign",
     "pallets/pq-guard",
-    # "host",
-    # "bench",
+    "host",
+    "bench",
 ]
+exclude = ["bench/wasm-verify"]
 
 [workspace.package]
 version = "0.0.1-alpha"
@@ -50,3 +51,10 @@ scale-info = { version = "2", default-features = false, features = ["derive"] }
 
 [profile.release]
 panic = "unwind"
+
+# SLH-DSA signing/verification is ~50x slower when its crates are unoptimized,
+# which makes debug `cargo test` (and CI) impractically slow. Optimize all
+# dependencies even in the dev/test profile; local crates stay unoptimized for
+# fast incremental compiles.
+[profile.dev.package."*"]
+opt-level = 3

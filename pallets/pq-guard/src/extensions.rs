@@ -14,8 +14,8 @@ use crate::{
 	SCHEME_SLH_DSA_SHAKE_128S,
 };
 use codec::{Decode, DecodeWithMemTracking, Encode};
-use frame_support::{pallet_prelude::TransactionSource, traits::OriginTrait, BoundedVec};
 use frame_support::weights::Weight;
+use frame_support::{pallet_prelude::TransactionSource, traits::OriginTrait, BoundedVec};
 use scale_info::TypeInfo;
 use sp_runtime::{
 	impl_tx_ext_default,
@@ -150,9 +150,8 @@ impl<T, Call> TransactionExtension<Call> for AuthorizePq<T>
 where
 	T: Config + Send + Sync,
 	Call: Dispatchable<RuntimeOrigin = <T as frame_system::Config>::RuntimeOrigin>,
-	<Call as Dispatchable>::RuntimeOrigin: OriginTrait<AccountId = T::AccountId>
-		+ AsTransactionAuthorizedOrigin
-		+ Clone,
+	<Call as Dispatchable>::RuntimeOrigin:
+		OriginTrait<AccountId = T::AccountId> + AsTransactionAuthorizedOrigin + Clone,
 	T::AccountId: AsRef<[u8]>,
 {
 	const IDENTIFIER: &'static str = "AuthorizePq";
@@ -185,7 +184,7 @@ where
 			Self::Disabled => return Ok((ValidTransaction::default(), None, origin)),
 			Self::Authorize { account, scheme, public, signature } => {
 				(account, *scheme, public, signature)
-			},
+			}
 		};
 
 		// This extension authorizes general transactions; the origin must not
@@ -206,7 +205,7 @@ where
 					}
 				}
 				binding.public.to_vec()
-			},
+			}
 			None => {
 				// Pure-PQ account: no binding required, but the account id must
 				// be the derivation of the supplied public key.
@@ -219,12 +218,12 @@ where
 					return Err(InvalidTransaction::BadSigner.into());
 				}
 				p.to_vec()
-			},
+			}
 		};
 
 		// Length sanity before verifying.
 		match scheme_pk_len(scheme) {
-			Some(len) if len == pk.len() => {},
+			Some(len) if len == pk.len() => {}
 			_ => return Err(InvalidTransaction::BadProof.into()),
 		}
 

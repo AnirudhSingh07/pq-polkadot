@@ -21,7 +21,10 @@ const PURE_PQ_ACCOUNT_DOMAIN: &[u8] = b"pq:slh-dsa-shake-128s:v0";
 const PQ_ATTACH_DOMAIN: &[u8] = b"pq-attach:v0";
 
 #[derive(Parser)]
-#[command(name = "pq-sign", about = "SLH-DSA-SHAKE-128s keygen/sign/address (EXPERIMENTAL, TESTNET-ONLY)")]
+#[command(
+	name = "pq-sign",
+	about = "SLH-DSA-SHAKE-128s keygen/sign/address (EXPERIMENTAL, TESTNET-ONLY)"
+)]
 struct Cli {
 	#[command(subcommand)]
 	cmd: Cmd,
@@ -81,7 +84,8 @@ fn hex32(s: &str, what: &str) -> [u8; 32] {
 }
 
 fn keypair(seed: &[u8; 48]) -> (SigningKey<Shake128s>, [u8; 32]) {
-	let sk = SigningKey::<Shake128s>::slh_keygen_internal(&seed[0..16], &seed[16..32], &seed[32..48]);
+	let sk =
+		SigningKey::<Shake128s>::slh_keygen_internal(&seed[0..16], &seed[16..32], &seed[32..48]);
 	let mut pk = [0u8; 32];
 	pk.copy_from_slice(sk.verifying_key().to_bytes().as_slice());
 	(sk, pk)

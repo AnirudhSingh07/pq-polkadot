@@ -1,0 +1,22 @@
+# Standalone (NOT a workspace member — see root Cargo.toml `exclude`).
+# Built explicitly for wasm32 to measure in-wasm verify time.
+# EXPERIMENTAL, UNAUDITED, TESTNET-ONLY.
+[workspace]
+
+[package]
+name = "pq-wasm-verify"
+version = "0.0.1-alpha"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+sp-pq-verify = { path = "../../crates/sp-pq-verify", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = true
+panic = "abort"

@@ -20,9 +20,11 @@ pub trait WeightInfo {
 	fn authorize_pq() -> Weight;
 }
 
-/// Rough cost of one SLH-DSA-SHAKE-128s verify in `ref_time` units
-/// (1s = 1_000_000_000_000). Refined from `bench/` on the reference machine.
-const PQ_VERIFY_REF_TIME: u64 = 3_000_000_000; // ~3 ms, conservative placeholder
+/// Cost of one SLH-DSA-SHAKE-128s verify in `ref_time` units
+/// (1s = 1_000_000_000_000). Measured in-wasm (wasmtime-cranelift) at ~784 µs on
+/// the reference machine (Apple M1); see `bench/` / `BENCHMARKS.md`. On-chain
+/// verification runs in wasm by default, so the weight reflects the wasm cost.
+const PQ_VERIFY_REF_TIME: u64 = 784_000_000; // ~784 µs (wasm)
 
 /// Weights parameterised by a runtime's `DbWeight`.
 pub struct SubstrateWeight<T>(PhantomData<T>);

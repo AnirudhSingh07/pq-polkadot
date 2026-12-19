@@ -1,0 +1,31 @@
+tee: bench/results/criterion-raw.txt: No such file or directory
+   Compiling sp-pq-verify v0.0.1-alpha (/Users/kunwaranirudhsinghchouhan/polkadot/crates/sp-pq-verify)
+   Compiling clap v4.6.10
+   Compiling rayon v1.12.0
+   Compiling regex v1.13.2
+   Compiling is-terminal v0.4.17
+   Compiling oorandom v11.1.5
+   Compiling once_cell v1.21.4
+   Compiling anes v0.1.6
+   Compiling pq-bench v0.0.1-alpha (/Users/kunwaranirudhsinghchouhan/polkadot/bench)
+   Compiling criterion v0.5.1
+    Finished `bench` profile [optimized] target(s) in 16.95s
+     Running benches/verify.rs (target/release/deps/verify-0cec1bb64130bf10)
+Gnuplot not found, using plotters backend
+Benchmarking verify_slh_dsa_shake128s_native
+Benchmarking verify_slh_dsa_shake128s_native: Warming up for 3.0000 s
+Benchmarking verify_slh_dsa_shake128s_native: Collecting 100 samples in estimated 5.8713 s (15k iterations)
+Benchmarking verify_slh_dsa_shake128s_native: Analyzing
+verify_slh_dsa_shake128s_native
+                        time:   [394.44 µs 399.20 µs 404.85 µs]
+Found 11 outliers among 100 measurements (11.00%)
+  4 (4.00%) high mild
+  7 (7.00%) high severe
+
+Benchmarking sign/sign_slh_dsa_shake128s_native
+Benchmarking sign/sign_slh_dsa_shake128s_native: Warming up for 3.0000 s
+Benchmarking sign/sign_slh_dsa_shake128s_native: Collecting 10 samples in estimated 7.8684 s (20 iterations)
+Benchmarking sign/sign_slh_dsa_shake128s_native: Analyzing
+sign/sign_slh_dsa_shake128s_native
+                        time:   [390.68 ms 395.88 ms 401.77 ms]
+
