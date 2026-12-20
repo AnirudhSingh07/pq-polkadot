@@ -4,6 +4,8 @@
 # does not fit GitHub's free runners, so CI does not build it. It is build-verified
 # locally (see WORKLOG). CI covers the crypto crate, the pallet (incl. the live-flow
 # demo test), the runtime (check + runtime-benchmarks + wasm), and the CLI.
+#
+# The toolchain is pinned (not `@stable`) so the rustfmt gate is deterministic.
 name: ci
 
 on:
@@ -15,6 +17,7 @@ on:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  RUST_TOOLCHAIN: "1.99.1"
 
 jobs:
   test:
@@ -22,8 +25,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: "1.99.1"
           components: rustfmt
       - uses: Swatinem/rust-cache@v2
       - name: Install protoc
@@ -38,8 +42,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: "1.99.1"
           targets: wasm32v1-none
           components: rust-src
       - uses: Swatinem/rust-cache@v2
@@ -59,8 +64,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: "1.99.1"
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - name: Build sp-pq-verify for wasm32 (no_std)
