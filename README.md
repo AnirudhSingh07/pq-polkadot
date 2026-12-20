@@ -24,17 +24,21 @@ added later as another scheme id + `PqVerify` impl.
 |---|---|
 | `crates/sp-pq-verify` | `no_std` `PqVerify` trait + `SlhDsaShake128s` impl + domain-separated `pq_message`. wasm-clean. |
 | `crates/pq-sign` | `pq-sign` CLI: keygen / address / sign-attach / sign-tx. |
-| `pallets/pq-guard` | FRAME pallet (`attach`/`set_mode`/`detach`) + the single `PqAuthorize` transaction extension (first in the pipeline) + mock runtime + benchmarks. |
+| `pallets/pq-guard` | FRAME pallet (`attach`/`set_mode`/`detach`) + the single `PqAuthorize` transaction extension (first in the pipeline). Enforces `Attached`/`Hybrid`/`PqOnly`; closes the proxy bypass at mode-switch. Mock runtime (with `pallet-proxy`) + benchmarks. |
+| `runtime/` | minimal FRAME runtime embedding the pallet (`PqAuthorize` first), for real weights (`frame-omni-bencher`) and a dev chain. |
 | `host/` | feature-gated SLH-DSA host function (`sp-runtime-interface`). |
 | `bench/` | native (criterion) + wasm (wasmtime) verify benchmarks; `./bench/run.sh`. |
+| `docker/`, `scripts/demo.sh` | dev-chain image + the end-to-end demo. |
 | `vectors/` | NIST ACVP SLH-DSA-SHAKE-128s sigVer vectors (checked in, with source + SHA-256). |
 
 ## Design (≈15 lines)
 
 - An account **binds** a PQ public key with `attach(scheme, public, pop_sig)`,
   proving possession via a PQ signature over `b"pq-attach:v0" || genesis || who || public`.
-- `set_mode(mode)` moves between `Attached`, `Hybrid` (defined, not enforced in
-  v0) and **`PqOnly`**. Entering `PqOnly` is allowed from the curve key.
+- `set_mode(mode)` moves between `Attached`, **`Hybrid`** (classic envelope AND a
+  PQ co-signature required — both keys) and **`PqOnly`** (PQ only). Entering
+  `PqOnly`/`Hybrid` is allowed from the curve key, but is **blocked** while a proxy
+  delegate is not itself PQ-enforcing (closes the proxy bypass; see BYPASS.md).
 - A single **`PqAuthorize`** transaction extension, placed **FIRST** in the
   pipeline (ahead of `CheckNonce`, `CheckMortality`, `CheckGenesis`,
   `ChargeTransactionPayment`), does two jobs:
@@ -55,41 +59,78 @@ added later as another scheme id + `PqVerify` impl.
   or the `pq-host` host function), so a new scheme is one `match` arm + one
   `PqVerify` impl.
 
-## 5-minute quick start
+## Try it in 5 minutes
 
 ```bash
-# 1. crypto crate: ACVP conformance + differential + wasm build
+# 1. The end-to-end demo: fund → attach SLH-DSA → PqOnly → classic REJECTED →
+#    PQ-signed general-tx ACCEPTED → pure-PQ account → Hybrid needs both keys.
+#    Drives the REAL PqAuthorize extension pipeline and narrates each step.
+./scripts/demo.sh
+```
+
+Expected output (abridged):
+
+```
+[2] attach: bound a 32-byte SLH-DSA public key (mode = Attached)
+[3] set_mode(PqOnly): classic signing now disabled for this account
+[4] classic transfer  → REJECTED (BadSigner) ✔
+[5] PQ general-tx transfer → ACCEPTED (fee Some(289859900)) ✔
+[6] pure-PQ account (id = blake2(domain||pk)) transfer → ACCEPTED ✔
+[7] Hybrid account, classic-only tx → REJECTED (needs PQ co-signature) ✔
+All steps passed. Same enforcement a live chain runs.
+```
+
+More:
+
+```bash
+# crypto crate: ACVP conformance + differential + wasm build
 cargo test -p sp-pq-verify
 cargo build -p sp-pq-verify --target wasm32-unknown-unknown --no-default-features
 
-# 2. the pallet: integration tests 1-7 (classic reject, PQ accept, replay, ...)
-cargo test -p pallet-pq-guard        # ~1 min (SLH-DSA signing is slow)
+# the pallet: 17 integration tests (classic reject, PQ accept, replay, hybrid, proxy)
+cargo test -p pallet-pq-guard
 
-# 3. the CLI
-cargo run -p pq-sign -- keygen --seed $(python3 -c "print('5a'*48)")
+# the offline signing CLI
+cargo run -p pq-sign -- keygen  --seed $(python3 -c "print('5a'*48)")
 cargo run -p pq-sign -- address --seed $(python3 -c "print('5a'*48)")
 
-# 4. benchmarks (native + wasm), one command -> bench/results/*.json
+# crypto benchmarks (native + wasm) -> bench/results/*.json
 ./bench/run.sh
+
+# real pallet weights from the runtime wasm (needs frame-omni-bencher):
+cargo build --release -p pq-runtime --features runtime-benchmarks
+frame-omni-bencher v1 benchmark pallet \
+  --runtime target/release/wbuild/pq-runtime/pq_runtime.compact.compressed.wasm \
+  --genesis-builder runtime --genesis-builder-preset development \
+  --pallet pallet_pq_guard --extrinsic "*" --steps 50 --repeat 20 \
+  --template .maintain/frame-weight-template.hbs \
+  --output pallets/pq-guard/src/weights.rs
 ```
 
-See `BENCHMARKS.md` for numbers (native verify ≈ 399 µs, wasm verify ≈ 784 µs,
-signature 7 856 B on an Apple M1).
+**Live dev chain:** `polkadot-omni-node` is parachain-shaped and can't load this
+minimal solochain runtime (DECISIONS D10); a live RPC chain needs a thin
+manual-seal node or a parachainified runtime. `docker/` has the omni-node wiring
+for when that lands; the demo above runs the identical enforcement without a node.
 
-## Deliberately NOT done (v0)
+See `BENCHMARKS.md` for numbers (in-runtime `pq_authorize` ≈ 1.015 ms via
+`frame-omni-bencher`; native verify ≈ 399 µs; signature 7 856 B on an Apple M1).
 
-- **Not PQ-secure, only "PQ-only for the transaction signer."** A classically
-  held key can still move a `PqOnly` account via paths that are not that
-  account's top-level signature: pre-existing proxies, EIP-2612 permits, EIP-7702
-  relays, the `sr25519Verify` precompile, scheduler/multisig. Each is listed in
-  [`pallets/pq-guard/BYPASS.md`](pallets/pq-guard/BYPASS.md).
-- **No FN-DSA / ML-DSA** yet (scheme id 2 reserved); no sr25519+FN-DSA hybrid
-  enforcement (`Hybrid` is defined only).
+## Deliberately NOT done (v0.2)
+
+- **Not PQ-secure, only "PQ-only for the transaction signer."** The **proxy**
+  bypass is now closed *at mode-switch* (you can't enter `PqOnly`/`Hybrid` with a
+  non-PQ-enforcing delegate), but adding a proxy *after* is not yet gated, and
+  EIP-2612 permits / EIP-7702 relays / the `sr25519Verify` precompile don't exist
+  in this minimal runtime (Asset Hub patches). scheduler/multisig origins stay
+  open. See [`pallets/pq-guard/BYPASS.md`](pallets/pq-guard/BYPASS.md).
+- **No live RPC dev chain in this environment.** `polkadot-omni-node` is
+  parachain-shaped and can't load this solochain runtime (DECISIONS D10); the demo
+  drives the real pipeline without a node. A thin manual-seal node or a
+  parachainified runtime is the live-chain path.
+- **No FN-DSA / ML-DSA** yet (scheme id 2 reserved for FN-DSA).
 - **Host function not wired into a node** (compiling, unit-tested interface only).
 - **No SS58 / BIP39 derivation** in the CLI (raw 48-byte seed only) — an open
   question for RFC 165.
-- **Weights are indicative**, not produced by `frame-omni-bencher` on a
-  benchmarking runtime (dev chain is a stretch goal).
 - Not audited. Not for mainnet. Not for real keys.
 
 ## Credits

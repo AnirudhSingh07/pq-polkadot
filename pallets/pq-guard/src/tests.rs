@@ -581,6 +581,84 @@ fn t13_hybrid_tampered_cosig_fails() {
 	});
 }
 
+// ---- Narrated end-to-end demo (node-free) ----
+//
+// Drives the REAL `PqAuthorize` extension pipeline (first in the tuple) through
+// the full v0.2 story and prints each step. Run it with:
+//   cargo test -p pallet-pq-guard demo_end_to_end -- --nocapture
+// (scripts/demo.sh wraps this.) This exercises the same enforcement code a live
+// chain would, without needing a node.
+
+#[test]
+fn demo_end_to_end() {
+	new_test_ext().execute_with(|| {
+		let line = "────────────────────────────────────────────────────────";
+		println!("\n{line}\n pq-polkadot demo — PQ account modes (SLH-DSA-SHAKE-128s)\n EXPERIMENTAL, UNAUDITED, TESTNET-ONLY\n{line}");
+
+		// 1. Fund a fresh sr25519 (curve) account.
+		let who = curve(1);
+		Balances::make_free_balance_be(&who, FUND);
+		println!("\n[1] Funded a fresh curve (sr25519-style) account with {FUND}");
+
+		// 2. Attach an SLH-DSA key (proof-of-possession).
+		let (sk, pk) = keypair(1);
+		attach(&who, &sk, &pk);
+		println!("[2] attach: bound a 32-byte SLH-DSA public key (mode = Attached)");
+
+		// 3. Flip to PQ-only.
+		assert_ok!(PqGuard::set_mode(RawOrigin::Signed(who.clone()).into(), Mode::PqOnly));
+		println!("[3] set_mode(PqOnly): classic signing now disabled for this account");
+
+		// 4. A classic sr25519-signed transfer is REJECTED.
+		let call = transfer_call(curve(99), 100);
+		let info = call.get_dispatch_info();
+		let rejected = pipeline(PqAuthorize::disabled(), 0, Era::immortal(), 0)
+			.dispatch_transaction(RawOrigin::Signed(who.clone()).into(), call, &info, TX_LEN, EXT_VERSION);
+		assert_eq!(rejected, Err(PqErr::Invalid(InvalidTransaction::BadSigner)));
+		println!("[4] classic transfer  → REJECTED (BadSigner) ✔");
+
+		// 5. A PQ-signed general transaction transfer is ACCEPTED.
+		let dest = curve(98);
+		let before = Balances::free_balance(&dest);
+		let call = transfer_call(dest.clone(), 200);
+		let info = call.get_dispatch_info();
+		let sig = pq_sig(&sk, &call, 0, Era::immortal(), 0, None);
+		let ok = pipeline(PqAuthorize::authorize(who.clone(), SCHEME, None, bsig(&sig)), 0, Era::immortal(), 0)
+			.dispatch_transaction(RawOrigin::None.into(), call, &info, TX_LEN, EXT_VERSION);
+		assert!(matches!(ok, Ok(Ok(_))));
+		assert_eq!(Balances::free_balance(&dest), before + 200);
+		println!("[5] PQ general-tx transfer → ACCEPTED (fee {:?}) ✔", fee_paid_event());
+
+		// 6. A pure-PQ account (no curve key) transacts.
+		let (psk, ppk) = keypair(200);
+		let pure = AccountId32::new(derive_pure_pq_account(&ppk));
+		Balances::make_free_balance_be(&pure, FUND);
+		let d2 = curve(97);
+		let call = transfer_call(d2.clone(), 300);
+		let info = call.get_dispatch_info();
+		let sig = pq_sig(&psk, &call, 0, Era::immortal(), 0, None);
+		let ok = pipeline(PqAuthorize::authorize(pure.clone(), SCHEME, Some(bpk(&ppk)), bsig(&sig)), 0, Era::immortal(), 0)
+			.dispatch_transaction(RawOrigin::None.into(), call, &info, TX_LEN, EXT_VERSION);
+		assert!(matches!(ok, Ok(Ok(_))));
+		assert_eq!(Balances::free_balance(&d2), 300);
+		println!("[6] pure-PQ account (id = blake2(domain||pk)) transfer → ACCEPTED ✔");
+
+		// 7. Hybrid requires BOTH keys; proxy bypass is blocked. (See t10–t15.)
+		let hy = curve(2);
+		let (hsk, hpk) = keypair(2);
+		Balances::make_free_balance_be(&hy, FUND);
+		attach_hybrid(&hy, &hsk, &hpk);
+		let call = transfer_call(curve(96), 1);
+		let info = call.get_dispatch_info();
+		let only_classic = pipeline(PqAuthorize::disabled(), 0, Era::immortal(), 0)
+			.dispatch_transaction(RawOrigin::Signed(hy.clone()).into(), call, &info, TX_LEN, EXT_VERSION);
+		assert_eq!(only_classic, Err(PqErr::Invalid(InvalidTransaction::BadSigner)));
+		println!("[7] Hybrid account, classic-only tx → REJECTED (needs PQ co-signature) ✔");
+
+		println!("\n{line}\n All steps passed. Same enforcement a live chain runs.\n{line}\n");
+	});
+}
+
 // ---- Test 14: proxy bypass is closed when entering PqOnly/Hybrid ----
 
 #[test]

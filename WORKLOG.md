@@ -148,3 +148,30 @@ Dated, append-only log of what was done.
 - **Pallet tests: 17 passed, 0 ignored.** Runtime compiles with the new `Config`.
 - **Step 5 docs:** `docs/design.md` (mermaid: 3 modes, the one extension, origin
   decision flow, bypass table) + `drafts/forum-v0.2-post.md` (<900 words).
+
+## 2026-12-20 (v0.2 — step 2: dev node attempt + node-free demo)
+
+- **omni-node empirically can't load the solochain runtime** (DECISIONS D10):
+  installed `polkadot-omni-node 0.28.0` + `chain-spec-builder 24.0.0` (needed
+  `brew install protobuf`, `LIBCLANG_PATH`, `~/lib/libclang.dylib` symlink). It
+  builds an Aura node → needs `AuraApi` (added a stub to the runtime) → then
+  "Failed to retrieve the parachain id" → it wants parachain-system. Conclusion:
+  omni-node is parachain-shaped; a live chain for this runtime needs a thin
+  manual-seal node (~15 GB build) or parachainifying. Chain spec must come from
+  the PLAIN wasm (the benchmarks wasm needs `ext_benchmarking_*` host fns).
+- **`scripts/demo.sh` + node-free demo** (`pallet-pq-guard` test `demo_end_to_end`,
+  `-- --nocapture`): drives the REAL `PqAuthorize` pipeline through fund → attach →
+  PqOnly → classic REJECTED → PQ-signed general-tx ACCEPTED → pure-PQ → Hybrid
+  needs both. **Passes.** `demo.sh` also has a `PQ_DEMO_LIVE=1` path for when a
+  thin node exists.
+- **`docker/`** (Dockerfile + compose.yml + README): omni-node-based dev chain
+  image + public-exposure caveats (no deploy). Not built in this env.
+- **README** "Try it in 5 minutes" rewritten around `demo.sh`, with the real
+  `frame-omni-bencher` command, the live-chain caveat, and updated
+  Design/"NOT done" sections (Hybrid + proxy now enforced).
+
+### Open for the user (live-chain path)
+- A — free ~15-20 GB disk → build a thin manual-seal node + a subxt/raw CLI → make
+  demo.sh submit real extrinsics over RPC. B — parachainify the runtime for
+  omni-node. C — keep the node-free demo (done). The pallet behaviour is already
+  proven end-to-end against the real extension pipeline regardless (t1–t15 + demo).
