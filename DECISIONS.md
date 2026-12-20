@@ -159,6 +159,40 @@ Each entry: options considered, choice, why, and how to reverse it.
 - **Reverse:** flip the general-path `Mode::Hybrid` branch to fall through (accept
   PQ-only) if the transition model changes; update tests t10–t13.
 
+## D10 — dev node: omni-node vs thin node (v0.2, EMPIRICAL)
+
+- **Goal:** run `runtime/` as a local dev chain. Plan preference: `polkadot-omni-node --dev`
+  (no custom node); fallback: a thin node binary if omni-node can't load it.
+- **What we tried (all on the installed `polkadot-omni-node 0.28.0` /
+  `chain-spec-builder 24.0.0`):**
+  1. Chain spec from the **benchmarks** wasm → node error: runtime requires
+     `ext_benchmarking_*` host functions. Fix: use the **plain** (non-benchmarks)
+     wasm for the chain spec. (Benchmarks wasm is for `frame-omni-bencher` only.)
+  2. Plain wasm → omni-node starts but **panics**: `AuraApi_slot_duration is not
+     found`. omni-node always builds an **Aura node** and calls `AuraApi` even in
+     `--dev` manual-seal mode. Fix: add a stub `sp_consensus_aura::AuraApi` impl to
+     the runtime (slot 1000 ms, empty authorities) — no `pallet-aura` needed.
+  3. With the AuraApi stub → omni-node now fails: **"Failed to retrieve the
+     parachain id"**. It expects `GetParachainInfo` / a parachain-info pallet, and
+     (for block production) the `cumulus-pallet-parachain-system` validation-data
+     inherent.
+- **Conclusion:** `polkadot-omni-node` is **parachain-shaped**. Running `runtime/`
+  on it would mean turning it into a parachain runtime (add
+  `cumulus-pallet-parachain-system` + `pallet-aura` + `parachain-info`, genesis
+  `para_id`, collation APIs). That is a large change and drags in cumulus. So, per
+  the plan's fallback, omni-node **cannot load this minimal solochain runtime**.
+- **Choice (recorded; see the v0.2 report for the live-demo path actually taken):**
+  keep the minimal solochain runtime (it is the honest, minimal enforcement
+  surface) and the AuraApi stub (harmless, and needed by any omni-node attempt).
+  A live dev chain needs either (a) a thin manual-seal solochain node
+  (minimal-template `node/`, pulls the full node-side SDK ~15 GB build), or (b)
+  parachainifying the runtime for omni-node. Both are heavy on this machine
+  (8 GB RAM, disk ~95 % full). The pallet's full behaviour is already proven
+  end-to-end against the **real** extension pipeline by the integration tests
+  (t1–t15, using the runtime's exact `TxExtension` shape via `DispatchTransaction`).
+- **Reverse:** adopt the parachain template for `runtime/` (option b) to get
+  omni-node "no custom node"; or add a `node/` crate (option a).
+
 ---
 
 ## Open design questions hit (for the forum / RFC 165)

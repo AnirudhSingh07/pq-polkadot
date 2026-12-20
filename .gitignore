@@ -5,3 +5,4 @@ Cargo.lock.bak
 *.swp
 .DS_Store
 bench/results/*.tmp
+/chain_spec.json

@@ -365,6 +365,18 @@ impl_runtime_apis! {
 		}
 	}
 
+	// Minimal Aura API so `polkadot-omni-node` (which builds an Aura dev node) can
+	// start against this runtime even though it has no `pallet-aura`. Manual-seal
+	// dev mode does not use real Aura authorities; it only needs the API to exist.
+	impl apis::AuraApi<Block, apis::sr25519::AuthorityId> for Runtime {
+		fn slot_duration() -> apis::SlotDuration {
+			apis::SlotDuration::from_millis(1000)
+		}
+		fn authorities() -> Vec<apis::sr25519::AuthorityId> {
+			Vec::new()
+		}
+	}
+
 	impl apis::SessionKeys<Block> for Runtime {
 		fn generate_session_keys(_owner: Vec<u8>, _seed: Option<Vec<u8>>) -> apis::OpaqueGeneratedSessionKeys {
 			apis::OpaqueGeneratedSessionKeys { keys: Default::default(), proof: Default::default() }

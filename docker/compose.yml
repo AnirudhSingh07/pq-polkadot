@@ -1,0 +1,15 @@
+# EXPERIMENTAL, UNAUDITED, TESTNET-ONLY. Do not use with real funds or keys.
+#
+# Starts the pq-polkadot dev chain with JSON-RPC on localhost:9944 (manual seal,
+# 1 block/sec). Then run ../scripts/demo.sh against it.
+services:
+  pq-dev-chain:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: pq-polkadot-dev:latest
+    # Bind only to localhost by default (safe for local dev).
+    ports:
+      - "127.0.0.1:9944:9944"
+    # Manual-seal dev chain; data is in --tmp so it resets on restart.
+    restart: "no"
