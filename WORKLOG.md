@@ -82,3 +82,38 @@ Dated, append-only log of what was done.
   the mock runtime + `DispatchTransaction`, which covers the same code paths.
 - Weights are indicative (not `frame-omni-bencher` on a benchmarking runtime).
 - No SS58/BIP39 in the CLI (raw seed only).
+
+## 2026-12-20 (v0.2 — step 1: minimal runtime + real weights)
+
+- **Added `runtime/`** — a minimal solochain FRAME runtime (polkadot-sdk 2612
+  umbrella, `runtime` feature) embedding `pallet-pq-guard` with `PqAuthorize`
+  placed FIRST in the `TxExtension` tuple, plus `pallet-timestamp`,
+  `pallet-balances`, `pallet-sudo` (dev), `pallet-transaction-payment`,
+  `pallet-proxy` (for the step-4 bypass work). Benchmark runtime API
+  (`frame_benchmarking::Benchmark`) wired via `define_benchmarks!`
+  (`frame_system`, `frame_system_extensions`, balances, timestamp, sudo, proxy,
+  `pallet_pq_guard`). See DECISIONS D8. `WeightToFee = IdentityFee` so the
+  SLH-DSA verify weight shows up as fee in the demo.
+- Fixed a latent bug in `pallet-pq-guard/Cargo.toml`: its `runtime-benchmarks`
+  feature referenced `pallet-balances/runtime-benchmarks`, but `pallet-balances`
+  is only a dev-dependency — this breaks any downstream runtime-benchmarks build.
+  Removed it (the benchmarks only use `frame_system::remark` + the pallet's own
+  calls).
+- **Build environment battles (recorded so they don't recur):**
+  - `frame-omni-bencher` / `polkadot-omni-node` installs failed building
+    `librocksdb-sys` (bindgen) — needs `LIBCLANG_PATH=/Library/Developer/CommandLineTools/usr/lib`.
+  - 8 GB RAM: binaryen (`wasm-opt-sys`) OOMs under default parallelism; build with
+    `-j2` / `CARGO_BUILD_JOBS=2`.
+  - Disk filled to 0 B mid-build (machine ~96% full with unrelated data); added a
+    disk watchdog that kills the build below ~800 MB free to avoid a hard lock-out
+    (when the volume is full, the harness can't even open tool-output files).
+  - Runtime wasm needs the `rust-src` component; building on the stable toolchain
+    uses `wasm32v1-none` (install the target) which avoids `-Z build-std`.
+  - **The real blocker:** using the `polkadot-sdk` umbrella as the *build*-dependency
+    (for `substrate-wasm-builder`) made `runtime-benchmarks`'
+    `polkadot-sdk/frame-benchmarking` leak into the HOST build graph as no_std,
+    so `frame-benchmarking`'s `std::time` host fn failed to compile. Fix: depend
+    on the direct `substrate-wasm-builder` crate as the build-dep (as the SDK
+    templates do), not the umbrella.
+- Runtime wasm (`pq_runtime.compact.compressed.wasm`) now builds with the
+  `runtime-benchmarks` feature.

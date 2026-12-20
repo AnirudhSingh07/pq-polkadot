@@ -1,5 +1,6 @@
 /target
 **/target
+runtime/artifacts
 Cargo.lock.bak
 *.swp
 .DS_Store

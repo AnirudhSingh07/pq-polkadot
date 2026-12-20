@@ -105,6 +105,32 @@ Each entry: options considered, choice, why, and how to reverse it.
   signer payload no longer covers the following extensions and the nonce hack
   would have to return. Not recommended.
 
+## D8 — minimal `runtime/` crate (v0.2)
+
+- **Options for a real runtime to carry `pallet-pq-guard`:** (a) the polkadot-sdk
+  **minimal** (solochain) template — no consensus, uses the umbrella `polkadot-sdk`
+  crate; (b) the **parachain** template — cumulus + Aura + XCM, runs out-of-the-box
+  on `polkadot-omni-node`; (c) hand-rolled from individual `frame-*`/`sp-*` crates.
+- **Choice:** (a). `runtime/` is a minimal solochain runtime built on the umbrella
+  `polkadot-sdk = 2612.0.0` (`runtime` feature) with `frame-system`,
+  `pallet-timestamp`, `pallet-balances`, `pallet-sudo` (dev), `pallet-transaction-payment`,
+  `pallet-proxy` and `pallet-pq-guard`. The `TxExtension` tuple places
+  `PqAuthorize<Runtime>` **first** (D7), ahead of the standard
+  `CheckNonZeroSender/CheckSpecVersion/CheckTxVersion/CheckGenesis/CheckEra/CheckNonce/CheckWeight`,
+  `ChargeTransactionPayment` and `WeightReclaim`.
+- **Why:** it is the smallest real FRAME runtime that produces a benchmarking
+  wasm (so `frame-omni-bencher` yields real weights) and exercises the exact
+  extension pipeline. The umbrella crate unifies cleanly with the pallet's
+  individual `frame-* = 51.x` deps (D1). The parachain template (b) would also
+  satisfy "no custom node" but drags in cumulus/XCM/Aura, which is a much larger
+  and more fragile surface than v0.2 needs; we keep it as the reverse path if
+  omni-node turns out to require a parachain runtime (see the node decision).
+- **Fee model:** `WeightToFee = IdentityFee` so the ~0.8 ms SLH-DSA verify weight
+  shows up directly as a fee in the demo; `LengthToFee = FixedFee<1>`.
+- **Reverse:** re-base `runtime/src/lib.rs` on the parachain template and add
+  `cumulus-pallet-parachain-system` + `pallet-aura` if a parachain/omni-node-native
+  runtime is wanted.
+
 ---
 
 ## Open design questions hit (for the forum / RFC 165)

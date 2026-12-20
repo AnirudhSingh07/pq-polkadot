@@ -1,0 +1,59 @@
+# EXPERIMENTAL, UNAUDITED, TESTNET-ONLY. Do not use with real funds or keys.
+#
+# A minimal (solochain) FRAME runtime that wires pallet-pq-guard into a real
+# transaction-extension pipeline (PqAuthorize FIRST) alongside the standard
+# system/balances/timestamp/sudo/transaction-payment/proxy pallets. Built to be
+# run by `polkadot-omni-node --dev` and to produce real weights with
+# `frame-omni-bencher`.
+[package]
+name = "pq-runtime"
+description = "Minimal FRAME runtime embedding pallet-pq-guard. EXPERIMENTAL, UNAUDITED, TESTNET-ONLY."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+codec = { workspace = true }
+scale-info = { workspace = true }
+serde_json = { version = "1", default-features = false, features = ["alloc"] }
+
+# Our pallet (individual-crate based; unifies with the umbrella's frame-* 51.x).
+pallet-pq-guard = { workspace = true }
+
+polkadot-sdk = { version = "2612.0.0", default-features = false, features = [
+    "pallet-balances",
+    "pallet-proxy",
+    "pallet-sudo",
+    "pallet-timestamp",
+    "pallet-transaction-payment",
+    "pallet-transaction-payment-rpc-runtime-api",
+    "runtime",
+] }
+
+# Use the direct `substrate-wasm-builder` crate (NOT the `polkadot-sdk` umbrella)
+# as the build-dependency. If the umbrella were the build-dep, enabling
+# `polkadot-sdk/frame-benchmarking` in the `runtime-benchmarks` feature would leak
+# frame-benchmarking into the host build graph as no_std and fail to compile its
+# std-using host functions. See WORKLOG / DECISIONS D8.
+[build-dependencies]
+substrate-wasm-builder = { version = "37.0.0", optional = true }
+
+[features]
+default = ["std"]
+std = [
+    "codec/std",
+    "scale-info/std",
+    "serde_json/std",
+    "pallet-pq-guard/std",
+    "polkadot-sdk/std",
+    "substrate-wasm-builder",
+]
+runtime-benchmarks = [
+    "polkadot-sdk/frame-benchmarking",
+    "polkadot-sdk/frame-system-benchmarking",
+    "pallet-pq-guard/runtime-benchmarks",
+    "polkadot-sdk/runtime-benchmarks",
+]

@@ -8,6 +8,7 @@ members = [
     "pallets/pq-guard",
     "host",
     "bench",
+    "runtime",
 ]
 exclude = ["bench/wasm-verify"]
 
