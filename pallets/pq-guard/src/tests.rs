@@ -455,11 +455,201 @@ fn t9_malformed_inputs_fail() {
 	});
 }
 
-// ---- Documented bypass (see BYPASS.md): not closed in v0 ----
+// ---- Hybrid mode: classic envelope + PQ co-signature (both required) ----
+
+/// Helper: attach `who` and switch it to `Hybrid`.
+fn attach_hybrid(who: &AccountId32, sk: &SigningKey<Shake128s>, pk: &[u8]) {
+	attach(who, sk, pk);
+	assert_ok!(PqGuard::set_mode(RawOrigin::Signed(who.clone()).into(), Mode::Hybrid));
+	assert_eq!(PqBinding::<Test>::get(who).unwrap().mode, Mode::Hybrid);
+}
+
+// ---- Test 10: Hybrid with BOTH sr25519 envelope + PQ co-signature passes ----
 
 #[test]
-#[ignore = "documented v0 bypass: PQ-only guards the signer, not proxy/scheduler origin paths"]
-fn bypass_proxy_is_not_closed() {
-	// Closing this requires gating proxy creation for PqOnly accounts or making
-	// PqAuthorize proxy-aware — an open RFC 165 / forum question.
+fn t10_hybrid_both_signatures_pass() {
+	new_test_ext().execute_with(|| {
+		let who = curve(10);
+		let (sk, pk) = keypair(110);
+		Balances::make_free_balance_be(&who, FUND);
+		attach_hybrid(&who, &sk, &pk);
+
+		let dest = curve(90);
+		let call = transfer_call(dest.clone(), 123);
+		let info = call.get_dispatch_info();
+		// PQ co-signature over the same inherited implication as a PQ tx.
+		let cosig = pq_sig(&sk, &call, 0, Era::immortal(), 0, None);
+		// Classic path: Signed(who) origin + PqAuthorize::Authorize carrying the co-sig.
+		let pipe = pipeline(
+			PqAuthorize::authorize(who.clone(), SCHEME, None, bsig(&cosig)),
+			0,
+			Era::immortal(),
+			0,
+		);
+		let res = pipe.dispatch_transaction(
+			RawOrigin::Signed(who.clone()).into(),
+			call,
+			&info,
+			TX_LEN,
+			EXT_VERSION,
+		);
+		assert!(matches!(res, Ok(Ok(_))), "hybrid both-signatures should pass: {res:?}");
+		assert_eq!(Balances::free_balance(&dest), 123);
+	});
+}
+
+// ---- Test 11: Hybrid with ONLY sr25519 (no PQ co-sig) is rejected ----
+
+#[test]
+fn t11_hybrid_classic_only_rejected() {
+	new_test_ext().execute_with(|| {
+		let who = curve(11);
+		let (sk, pk) = keypair(111);
+		Balances::make_free_balance_be(&who, FUND);
+		attach_hybrid(&who, &sk, &pk);
+
+		let call = transfer_call(curve(89), 10);
+		let info = call.get_dispatch_info();
+		// Classic signed, but PqAuthorize is Disabled (no PQ co-signature).
+		let pipe = pipeline(PqAuthorize::disabled(), 0, Era::immortal(), 0);
+		let res = pipe.dispatch_transaction(
+			RawOrigin::Signed(who.clone()).into(),
+			call,
+			&info,
+			TX_LEN,
+			EXT_VERSION,
+		);
+		assert_eq!(res, Err(PqErr::Invalid(InvalidTransaction::BadSigner)));
+	});
+}
+
+// ---- Test 12: Hybrid with ONLY PQ (pure-PQ general tx) is rejected ----
+
+#[test]
+fn t12_hybrid_pq_only_general_rejected() {
+	new_test_ext().execute_with(|| {
+		let who = curve(12);
+		let (sk, pk) = keypair(112);
+		Balances::make_free_balance_be(&who, FUND);
+		attach_hybrid(&who, &sk, &pk);
+
+		let call = transfer_call(curve(88), 10);
+		let info = call.get_dispatch_info();
+		let sig = pq_sig(&sk, &call, 0, Era::immortal(), 0, None);
+		// General transaction (None origin) authorized by PQ only -> rejected for Hybrid.
+		let pipe = pipeline(
+			PqAuthorize::authorize(who.clone(), SCHEME, None, bsig(&sig)),
+			0,
+			Era::immortal(),
+			0,
+		);
+		let res =
+			pipe.dispatch_transaction(RawOrigin::None.into(), call, &info, TX_LEN, EXT_VERSION);
+		assert_eq!(res, Err(PqErr::Invalid(InvalidTransaction::BadSigner)));
+	});
+}
+
+// ---- Test 13: Hybrid co-signature over a tampered implication fails ----
+
+#[test]
+fn t13_hybrid_tampered_cosig_fails() {
+	new_test_ext().execute_with(|| {
+		let who = curve(13);
+		let (sk, pk) = keypair(113);
+		Balances::make_free_balance_be(&who, FUND);
+		attach_hybrid(&who, &sk, &pk);
+
+		let call = transfer_call(curve(87), 10);
+		let info = call.get_dispatch_info();
+		// Co-sign with tip = 1 ...
+		let cosig = pq_sig(&sk, &call, 0, Era::immortal(), 1, None);
+		// ... but submit with tip = 999: the co-signed implication differs -> BadProof.
+		let pipe = pipeline(
+			PqAuthorize::authorize(who.clone(), SCHEME, None, bsig(&cosig)),
+			0,
+			Era::immortal(),
+			999,
+		);
+		let res = pipe.dispatch_transaction(
+			RawOrigin::Signed(who.clone()).into(),
+			call,
+			&info,
+			TX_LEN,
+			EXT_VERSION,
+		);
+		assert_eq!(res, Err(PqErr::Invalid(InvalidTransaction::BadProof)));
+	});
+}
+
+// ---- Test 14: proxy bypass is closed when entering PqOnly/Hybrid ----
+
+#[test]
+fn t14_pqonly_blocked_by_unbound_proxy_delegate() {
+	new_test_ext().execute_with(|| {
+		let who = curve(14);
+		let (sk, pk) = keypair(114);
+		Balances::make_free_balance_be(&who, FUND);
+		attach(&who, &sk, &pk);
+
+		// Add a classic, non-PQ-bound delegate.
+		let delegate = curve(200);
+		assert_ok!(Proxy::add_proxy(
+			RawOrigin::Signed(who.clone()).into(),
+			delegate.clone(),
+			ProxyType::Any,
+			0,
+		));
+
+		// Entering PqOnly is blocked: the delegate could authorize classic txs for
+		// `who` via pallet-proxy.
+		assert_eq!(
+			PqGuard::set_mode(RawOrigin::Signed(who.clone()).into(), Mode::PqOnly),
+			Err(crate::Error::<Test>::ProxyBypassRisk.into())
+		);
+		// Hybrid is blocked for the same reason.
+		assert_eq!(
+			PqGuard::set_mode(RawOrigin::Signed(who.clone()).into(), Mode::Hybrid),
+			Err(crate::Error::<Test>::ProxyBypassRisk.into())
+		);
+		assert_eq!(PqBinding::<Test>::get(&who).unwrap().mode, Mode::Attached);
+
+		// Removing the proxy unblocks the switch.
+		assert_ok!(Proxy::remove_proxy(
+			RawOrigin::Signed(who.clone()).into(),
+			delegate,
+			ProxyType::Any,
+			0,
+		));
+		assert_ok!(PqGuard::set_mode(RawOrigin::Signed(who.clone()).into(), Mode::PqOnly));
+		assert_eq!(PqBinding::<Test>::get(&who).unwrap().mode, Mode::PqOnly);
+	});
+}
+
+// ---- Test 15: a PQ-enforcing (PqOnly) delegate is allowed ----
+
+#[test]
+fn t15_pqonly_allowed_when_delegate_is_pq_enforcing() {
+	new_test_ext().execute_with(|| {
+		// Delegate is itself attached + PqOnly (cannot authorize classic txs).
+		let delegate = curve(21);
+		let (dsk, dpk) = keypair(121);
+		Balances::make_free_balance_be(&delegate, FUND);
+		attach(&delegate, &dsk, &dpk);
+		assert_ok!(PqGuard::set_mode(RawOrigin::Signed(delegate.clone()).into(), Mode::PqOnly));
+
+		let who = curve(15);
+		let (sk, pk) = keypair(115);
+		Balances::make_free_balance_be(&who, FUND);
+		attach(&who, &sk, &pk);
+		assert_ok!(Proxy::add_proxy(
+			RawOrigin::Signed(who.clone()).into(),
+			delegate.clone(),
+			ProxyType::Any,
+			0,
+		));
+
+		// Allowed: the delegate is PQ-enforcing, so it can't be a classic bypass.
+		assert_ok!(PqGuard::set_mode(RawOrigin::Signed(who.clone()).into(), Mode::PqOnly));
+		assert_eq!(PqBinding::<Test>::get(&who).unwrap().mode, Mode::PqOnly);
+	});
 }

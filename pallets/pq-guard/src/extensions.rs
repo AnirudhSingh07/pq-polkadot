@@ -128,10 +128,44 @@ where
 		// --- Classic (envelope-signed) path: origin is already `Signed(who)`. ---
 		if let Some(who) = origin.as_system_origin_signer() {
 			if let Some(binding) = PqBinding::<T>::get(who) {
-				if binding.mode == Mode::PqOnly {
-					// The signer switched to PQ-only: classic signing is no
-					// longer accepted for this account.
-					return Err(InvalidTransaction::BadSigner.into());
+				match binding.mode {
+					// PQ-only: classic signing is no longer accepted.
+					Mode::PqOnly => return Err(InvalidTransaction::BadSigner.into()),
+					// Hybrid: the classic-signed transaction MUST also carry a PQ
+					// co-signature (in `PqAuthorize::Authorize`, addressed to `who`)
+					// over the *same* inherited implication, verified against the
+					// bound key. Classic-only (or a mismatched co-signature) is
+					// rejected. See DECISIONS D9.
+					Mode::Hybrid => {
+						let signature = match self {
+							Self::Authorize { account, scheme, public, signature }
+								if account == who
+									&& *scheme == binding.scheme
+									&& public
+										.as_ref()
+										.map_or(true, |p| p.as_slice() == binding.public.as_slice()) =>
+							{
+								signature
+							},
+							// No PQ co-signature, wrong account/scheme/key -> reject.
+							_ => return Err(InvalidTransaction::BadSigner.into()),
+						};
+						let genesis = genesis_hash::<T>();
+						let msg = inherited_implication
+							.using_encoded(|b| pq_message(binding.scheme, &genesis, b));
+						if !pq_verify_dispatch(
+							binding.scheme,
+							signature,
+							&msg,
+							binding.public.as_slice(),
+						) {
+							return Err(InvalidTransaction::BadProof.into());
+						}
+						// Both the sr25519 envelope and the PQ co-signature are valid.
+						return Ok((ValidTransaction::default(), (), origin));
+					},
+					// Attached: classic signing alone authorizes.
+					Mode::Attached => {},
 				}
 			}
 			return Ok((ValidTransaction::default(), (), origin));
@@ -148,6 +182,12 @@ where
 		// Resolve the public key and effective scheme.
 		let pk: alloc::vec::Vec<u8> = match PqBinding::<T>::get(account) {
 			Some(binding) => {
+				// A Hybrid account must transact via the classic-envelope + PQ
+				// co-signature path; a pure-PQ general transaction is NOT enough
+				// (it carries only one of the two required keys). See DECISIONS D9.
+				if binding.mode == Mode::Hybrid {
+					return Err(InvalidTransaction::BadSigner.into());
+				}
 				if scheme != binding.scheme {
 					return Err(InvalidTransaction::BadProof.into());
 				}

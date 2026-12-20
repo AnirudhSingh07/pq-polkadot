@@ -265,9 +265,19 @@ impl pallet_proxy::Config for Runtime {
 	type BlockNumberProvider = System;
 }
 
+/// Enumerate an account's proxy delegates from `pallet-proxy`, so pallet-pq-guard
+/// can close the proxy bypass when entering PqOnly/Hybrid (see BYPASS.md).
+pub struct ProxyDelegates;
+impl pallet_pq_guard::DelegateProvider<interface::AccountId> for ProxyDelegates {
+	fn delegates(who: &interface::AccountId) -> Vec<interface::AccountId> {
+		pallet_proxy::Proxies::<Runtime>::get(who).0.into_iter().map(|p| p.delegate).collect()
+	}
+}
+
 // pallet-pq-guard.
 impl pallet_pq_guard::Config for Runtime {
 	type WeightInfo = pallet_pq_guard::weights::SubstrateWeight<Runtime>;
+	type Delegates = ProxyDelegates;
 }
 
 type Block = frame::runtime::types_common::BlockOf<Runtime, TxExtension>;

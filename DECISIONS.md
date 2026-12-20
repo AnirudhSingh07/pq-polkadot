@@ -131,6 +131,34 @@ Each entry: options considered, choice, why, and how to reverse it.
   `cumulus-pallet-parachain-system` + `pallet-aura` if a parachain/omni-node-native
   runtime is wanted.
 
+## D9 — `Hybrid` mode semantics (v0.2)
+
+- **What `Hybrid` requires:** a classic (sr25519 envelope) transaction from a
+  `Hybrid` account must ALSO carry a PQ co-signature inside `PqAuthorize::Authorize`,
+  addressed to the signer, over the **same inherited implication** the first
+  extension sees (call + nonce + mortality + genesis + tip). Both the envelope
+  signature and the PQ co-signature must verify. Enforced in `PqAuthorize::validate`
+  on the classic path.
+- **Decision on a pure-PQ *general* transaction from a `Hybrid` account:**
+  **REJECTED** (`InvalidTransaction::BadSigner`).
+  - **Options:** (a) accept it (the bound PQ key alone authorizes, like a
+    `PqOnly`/pure-PQ account); (b) reject it (require the classic envelope too).
+  - **Choice:** (b).
+  - **Why:** the whole point of `Hybrid` is defence-in-depth during the transition —
+    *both* the classic key and the PQ key must sign, so that compromise of **either
+    key alone** is insufficient to move funds. Accepting a PQ-only general
+    transaction would let someone holding just the PQ key transact, collapsing
+    `Hybrid` into "PQ authorizes alone" and defeating the both-keys guarantee. An
+    account that wants PQ-only authorization should use `PqOnly` instead.
+  - **Consequence:** leaving `Hybrid` (`set_mode`/`detach`) therefore also needs the
+    classic envelope + PQ co-signature, symmetric with how leaving `PqOnly` needs a
+    PQ-authorized origin.
+- **Weight:** the Hybrid classic path performs exactly one SLH-DSA verify plus the
+  binding read, i.e. the same work as `pq_authorize`; the `weight()` fn already
+  returns `pq_authorize()` for the `Authorize` variant, so no new weight is needed.
+- **Reverse:** flip the general-path `Mode::Hybrid` branch to fall through (accept
+  PQ-only) if the transition model changes; update tests t10–t13.
+
 ---
 
 ## Open design questions hit (for the forum / RFC 165)

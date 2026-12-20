@@ -46,6 +46,7 @@ sp-core = { version = "45.0.0", default-features = false }
 sp-runtime-interface = { version = "39.0.0", default-features = false }
 pallet-balances = { version = "53.0.0", default-features = false }
 pallet-transaction-payment = { version = "52.0.0", default-features = false }
+pallet-proxy = { version = "52.0.0", default-features = false }
 
 # --- misc ---
 codec = { package = "parity-scale-codec", version = "3", default-features = false, features = ["derive"] }

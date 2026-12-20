@@ -117,3 +117,34 @@ Dated, append-only log of what was done.
     templates do), not the umbrella.
 - Runtime wasm (`pq_runtime.compact.compressed.wasm`) now builds with the
   `runtime-benchmarks` feature.
+- **Weights generated** via `frame-omni-bencher v1 benchmark pallet` (steps 50,
+  repeat 20) from the runtime wasm → `pallets/pq-guard/src/weights.rs`:
+  `pq_authorize` ~1.015 ms, `attach` ~917 µs, `set_mode` ~21 µs, `detach` ~19 µs,
+  `enforce_pq_mode` ~9 µs. BENCHMARKS.md updated (real, old-vs-new). Pallet tests
+  green (11 passed) with the new weights. Committed + pushed as v0.2 step 1.
+- Tool install notes: `frame-omni-bencher` needs `protoc` (`brew install protobuf`)
+  for `litep2p`, `LIBCLANG_PATH` for `librocksdb-sys` bindgen, and a
+  `~/lib/libclang.dylib` symlink so the build-script's `@rpath/libclang.dylib`
+  resolves (macOS strips `DYLD_*`). `polkadot-omni-node` install could NOT finish
+  on this machine — it needs ~15 GB transient build space for its wasm test-runtime
+  dep and the disk (≈96 % full with unrelated data) runs out. The node-dependent
+  parts of step 2 are therefore blocked on free disk; see the report.
+
+## 2026-12-20 (v0.2 — steps 3 & 4: Hybrid + proxy bypass)
+
+- **Step 3 (Hybrid enforcement).** `PqAuthorize::validate` now enforces `Hybrid`:
+  a classic (sr25519 envelope) tx from a Hybrid account must ALSO carry a PQ
+  co-signature (`PqAuthorize::Authorize`, addressed to the signer) over the same
+  inherited implication, verified against the bound key; a pure-PQ *general* tx from
+  a Hybrid account is **rejected** (both-keys guarantee — DECISIONS D9). Tests
+  t10–t13 (both-pass / sr25519-only / PQ-only / tamper). Hybrid weight == `pq_authorize`.
+- **Step 4 (proxy bypass closed at mode-switch).** Added a loosely-coupled
+  `DelegateProvider` trait + `Config::Delegates`; `set_mode(PqOnly|Hybrid)` fails
+  with `ProxyBypassRisk` while any proxy delegate is not itself PQ-enforcing
+  (PqOnly/Hybrid). Wired to `pallet-proxy` in both the mock runtime and `runtime/`.
+  Tests t14 (blocked, then unblocked after removal) + t15 (PqOnly delegate allowed).
+  BYPASS.md updated (gap #1 closed at mode-switch; residual = adding a proxy after
+  PqOnly; gaps 2–4 N/A on this runtime). Removed the old ignored placeholder test.
+- **Pallet tests: 17 passed, 0 ignored.** Runtime compiles with the new `Config`.
+- **Step 5 docs:** `docs/design.md` (mermaid: 3 modes, the one extension, origin
+  decision flow, bypass table) + `drafts/forum-v0.2-post.md` (<900 words).

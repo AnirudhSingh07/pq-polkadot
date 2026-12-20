@@ -36,8 +36,12 @@ pub const PURE_PQ_ACCOUNT_DOMAIN: &[u8] = b"pq:slh-dsa-shake-128s:v0";
 /// Scheme id for SLH-DSA-SHAKE-128s (reserved: 2 = FN-DSA, later).
 pub const SCHEME_SLH_DSA_SHAKE_128S: u8 = SlhDsaShake128s::SCHEME_ID;
 
-/// One-way account mode. `Hybrid` is defined for forward-compatibility but only
-/// `Attached` and `PqOnly` are enforced in v0.
+/// Account mode. All three are enforced:
+///  * `Attached`  — a PQ key is bound; classic (curve) signing still authorizes.
+///  * `Hybrid`    — a classic-signed tx must ALSO carry a PQ co-signature over the
+///                  same inherited implication (both keys required); a pure-PQ
+///                  general transaction is rejected. See DECISIONS D9.
+///  * `PqOnly`    — only the PQ key may authorize (classic signing rejected).
 #[derive(
 	Clone,
 	Copy,
@@ -53,7 +57,7 @@ pub const SCHEME_SLH_DSA_SHAKE_128S: u8 = SlhDsaShake128s::SCHEME_ID;
 pub enum Mode {
 	/// A PQ key is bound; classic (curve) signing still authorizes.
 	Attached,
-	/// sr25519 + PQ hybrid (defined only; not enforced in v0).
+	/// sr25519 + PQ hybrid: classic envelope AND a PQ co-signature required.
 	Hybrid,
 	/// Only the PQ key may authorize transactions for this account (one-way).
 	PqOnly,
@@ -107,6 +111,22 @@ pub fn attach_pop_message(genesis: &[u8; 32], who: &[u8], public: &[u8]) -> Vec<
 	m
 }
 
+/// Loosely-coupled view of an account's proxy delegates, so `pallet-pq-guard`
+/// can close the proxy bypass (see BYPASS.md) without hard-depending on
+/// `pallet-proxy`. The runtime wires this to `pallet_proxy::Proxies`; the mock
+/// does the same with `pallet-proxy` in its test runtime. The default `()` impl
+/// reports no delegates (for runtimes without a proxy pallet).
+pub trait DelegateProvider<AccountId> {
+	/// The accounts currently authorized to act on behalf of `who` (proxy delegates).
+	fn delegates(who: &AccountId) -> Vec<AccountId>;
+}
+
+impl<AccountId> DelegateProvider<AccountId> for () {
+	fn delegates(_who: &AccountId) -> Vec<AccountId> {
+		Vec::new()
+	}
+}
+
 #[frame_support::pallet]
 pub mod pallet {
 	use super::*;
@@ -142,6 +162,10 @@ pub mod pallet {
 	pub trait Config: frame_system::Config<RuntimeEvent: From<Event<Self>>> {
 		/// Weight information.
 		type WeightInfo: WeightInfo;
+		/// How to enumerate an account's proxy delegates, used to close the proxy
+		/// bypass when entering `PqOnly`/`Hybrid`. Use `()` if there is no proxy
+		/// pallet. See `super::DelegateProvider` and BYPASS.md.
+		type Delegates: super::DelegateProvider<Self::AccountId>;
 	}
 
 	/// Account -> PQ binding.
@@ -174,6 +198,12 @@ pub mod pallet {
 		BadProofOfPossession,
 		/// Mode transition is not allowed.
 		BadModeTransition,
+		/// Entering `PqOnly`/`Hybrid` is blocked because the account has a proxy
+		/// delegate that is not itself in a PQ-enforcing mode (PqOnly/Hybrid), which
+		/// would otherwise let that delegate authorize classic transactions for this
+		/// account via `pallet-proxy`. Remove the proxy or have the delegate switch
+		/// to a PQ mode first. See BYPASS.md.
+		ProxyBypassRisk,
 	}
 
 	#[pallet::call]
@@ -222,6 +252,20 @@ pub mod pallet {
 		#[pallet::weight(T::WeightInfo::set_mode())]
 		pub fn set_mode(origin: OriginFor<T>, mode: Mode) -> DispatchResult {
 			let who = ensure_signed(origin)?;
+			// Closing the proxy bypass (BYPASS.md): a classic-key proxy delegate could
+			// otherwise authorize transactions for a PqOnly/Hybrid account via
+			// `pallet-proxy`, since the signer check runs against the delegate's
+			// origin. So entering PqOnly/Hybrid requires every delegate to itself be
+			// in a PQ-enforcing mode (PqOnly or Hybrid); otherwise the account must
+			// remove the proxy or have the delegate switch first.
+			if matches!(mode, Mode::PqOnly | Mode::Hybrid) {
+				for delegate in T::Delegates::delegates(&who) {
+					let delegate_pq_enforcing = PqBinding::<T>::get(&delegate)
+						.map(|b| matches!(b.mode, Mode::PqOnly | Mode::Hybrid))
+						.unwrap_or(false);
+					ensure!(delegate_pq_enforcing, Error::<T>::ProxyBypassRisk);
+				}
+			}
 			PqBinding::<T>::try_mutate(&who, |maybe| -> DispatchResult {
 				let info = maybe.as_mut().ok_or(Error::<T>::NotBound)?;
 				info.mode = mode;
