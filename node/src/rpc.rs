@@ -23,12 +23,12 @@
 #![warn(missing_docs)]
 
 use jsonrpsee::RpcModule;
-use pq_runtime::interface::{AccountId, Nonce, OpaqueBlock};
 use polkadot_sdk::{
 	sc_transaction_pool_api::TransactionPool,
 	sp_blockchain::{Error as BlockChainError, HeaderBackend, HeaderMetadata},
 	*,
 };
+use pq_runtime::interface::{AccountId, Nonce, OpaqueBlock};
 use std::sync::Arc;
 
 /// Full client dependencies.

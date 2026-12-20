@@ -17,7 +17,6 @@
 
 use crate::cli::Consensus;
 use futures::FutureExt;
-use pq_runtime::{interface::OpaqueBlock as Block, RuntimeApi};
 use polkadot_sdk::{
 	sc_client_api::backend::Backend,
 	sc_executor::WasmExecutor,
@@ -27,6 +26,7 @@ use polkadot_sdk::{
 	sp_runtime::traits::Block as BlockT,
 	*,
 };
+use pq_runtime::{interface::OpaqueBlock as Block, RuntimeApi};
 use std::sync::Arc;
 
 type HostFunctions = sp_io::SubstrateHostFunctions;
@@ -226,7 +226,7 @@ pub fn new_full<Network: sc_network::NetworkBackend<Block, <Block as BlockT>::Ha
 				None,
 				authorship_future,
 			);
-		},
+		}
 		Consensus::ManualSeal(block_time) => {
 			let (mut sink, commands_stream) = futures::channel::mpsc::channel(1024);
 			task_manager.spawn_handle().spawn("block_authoring", None, async move {
@@ -261,8 +261,8 @@ pub fn new_full<Network: sc_network::NetworkBackend<Block, <Block as BlockT>::Ha
 				None,
 				authorship_future,
 			);
-		},
-		_ => {},
+		}
+		_ => {}
 	}
 
 	Ok(task_manager)

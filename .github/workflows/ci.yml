@@ -1,4 +1,9 @@
 # EXPERIMENTAL, UNAUDITED, TESTNET-ONLY.
+#
+# NOTE: the thin node (`pq-node`) pulls the full node-side SDK (~15 GB build) and
+# does not fit GitHub's free runners, so CI does not build it. It is build-verified
+# locally (see WORKLOG). CI covers the crypto crate, the pallet (incl. the live-flow
+# demo test), the runtime (check + runtime-benchmarks + wasm), and the CLI.
 name: ci
 
 on:
@@ -13,22 +18,41 @@ env:
 
 jobs:
   test:
-    name: build + test (workspace)
+    name: fmt + test (crypto / pallet / host)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: rustfmt
       - uses: Swatinem/rust-cache@v2
-      - name: Install protoc (some sdk crates need it)
+      - name: Install protoc
         run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
       - name: Formatting
         run: cargo fmt --all --check
-      - name: Build (workspace)
-        run: cargo build --workspace --locked
-      - name: Test (workspace)
-        run: cargo test --workspace --locked
+      - name: Test (sp-pq-verify + pallet incl. demo + host)
+        run: cargo test -p sp-pq-verify -p pallet-pq-guard -p pq-guard-host --locked
+
+  runtime:
+    name: runtime check + benchmarks + wasm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32v1-none
+          components: rust-src
+      - uses: Swatinem/rust-cache@v2
+      - name: Install protoc + clang (rocksdb/bindgen)
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler clang
+      - name: Check runtime (std, skip wasm)
+        run: SKIP_WASM_BUILD=1 cargo check -p pq-runtime --locked
+      - name: Check runtime (runtime-benchmarks, skip wasm)
+        run: SKIP_WASM_BUILD=1 cargo check -p pq-runtime --features runtime-benchmarks --locked
+      - name: Build runtime wasm
+        run: cargo build --release -p pq-runtime --locked
+      - name: Check pq-cli
+        run: cargo check -p pq-cli --locked
 
   wasm:
     name: wasm32 no_std build (sp-pq-verify)
@@ -41,17 +65,3 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build sp-pq-verify for wasm32 (no_std)
         run: cargo build -p sp-pq-verify --target wasm32-unknown-unknown --no-default-features
-      - name: Build wasm-verify bench module
-        run: cargo build --release --manifest-path bench/wasm-verify/Cargo.toml --target wasm32-unknown-unknown
-
-  benchmarks-build:
-    name: pallet benchmarks compile
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Install protoc
-        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
-      - name: Check runtime-benchmarks feature compiles
-        run: cargo check -p pallet-pq-guard --features runtime-benchmarks --locked

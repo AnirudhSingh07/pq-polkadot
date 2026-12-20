@@ -68,7 +68,8 @@ fn runtime_version(url: &str) -> (u32, u32) {
 
 fn next_nonce(url: &str, who: &AccountId32) -> u32 {
 	let ss58 = who.to_ss58check();
-	rpc_result(url, "system_accountNextIndex", serde_json::json!([ss58])).as_u64().unwrap_or(0) as u32
+	rpc_result(url, "system_accountNextIndex", serde_json::json!([ss58])).as_u64().unwrap_or(0)
+		as u32
 }
 
 /// Submit a SCALE-encoded extrinsic. Returns Ok(hash) or Err(rpc error message).
@@ -91,7 +92,8 @@ fn free_balance(url: &str, who: &AccountId32) -> u64 {
 	let enc = who.encode();
 	key.extend(blake2_128(&enc));
 	key.extend(&enc);
-	let r = rpc_result(url, "state_getStorage", serde_json::json!([format!("0x{}", hex::encode(key))]));
+	let r =
+		rpc_result(url, "state_getStorage", serde_json::json!([format!("0x{}", hex::encode(key))]));
 	let Some(s) = r.as_str() else { return 0 };
 	let bytes = hex::decode(s.trim_start_matches("0x")).unwrap();
 	// AccountInfo: nonce u32, consumers u32, providers u32, sufficients u32 (=16B),
@@ -113,7 +115,8 @@ fn sr25519_from(suri: &str) -> (sr25519::Pair, AccountId32) {
 }
 
 fn slh_from_seed(seed: &[u8; 48]) -> (SigningKey<Shake128s>, Vec<u8>) {
-	let sk = SigningKey::<Shake128s>::slh_keygen_internal(&seed[0..16], &seed[16..32], &seed[32..48]);
+	let sk =
+		SigningKey::<Shake128s>::slh_keygen_internal(&seed[0..16], &seed[16..32], &seed[32..48]);
 	let pk = sk.verifying_key().to_bytes().as_slice().to_vec();
 	(sk, pk)
 }
@@ -129,7 +132,9 @@ fn wait_block() {
 
 fn run_demo(url: &str) {
 	let line = "────────────────────────────────────────────────────────";
-	println!("\n{line}\n pq-cli live demo against {url}\n EXPERIMENTAL, UNAUDITED, TESTNET-ONLY\n{line}");
+	println!(
+		"\n{line}\n pq-cli live demo against {url}\n EXPERIMENTAL, UNAUDITED, TESTNET-ONLY\n{line}"
+	);
 
 	let genesis = genesis_hash(url);
 	let (spec, txv) = runtime_version(url);
@@ -153,7 +158,8 @@ fn run_demo(url: &str) {
 
 	// [2] attach an SLH-DSA key to the user (classic, signed by user).
 	let (sk, pk) = slh_from_seed(&[7u8; 48]);
-	let pop = slh_sign(&sk, &pallet_pq_guard::attach_pop_message(&genesis.0, user_acc.as_ref(), &pk));
+	let pop =
+		slh_sign(&sk, &pallet_pq_guard::attach_pop_message(&genesis.0, user_acc.as_ref(), &pk));
 	let call = cs::pq_attach(SCHEME, pk.clone(), pop);
 	let nonce = next_nonce(url, &user_acc);
 	let payload = cs::classic_payload(&call, nonce, spec, txv, genesis);

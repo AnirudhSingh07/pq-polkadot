@@ -105,11 +105,7 @@ impl pallet_proxy::Config for Test {
 pub struct ProxyDelegates;
 impl DelegateProvider<AccountId32> for ProxyDelegates {
 	fn delegates(who: &AccountId32) -> Vec<AccountId32> {
-		pallet_proxy::Proxies::<Test>::get(who)
-			.0
-			.into_iter()
-			.map(|p| p.delegate)
-			.collect()
+		pallet_proxy::Proxies::<Test>::get(who).0.into_iter().map(|p| p.delegate).collect()
 	}
 }
 

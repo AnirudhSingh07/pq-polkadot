@@ -141,12 +141,12 @@ where
 							Self::Authorize { account, scheme, public, signature }
 								if account == who
 									&& *scheme == binding.scheme
-									&& public
-										.as_ref()
-										.map_or(true, |p| p.as_slice() == binding.public.as_slice()) =>
+									&& public.as_ref().map_or(true, |p| {
+										p.as_slice() == binding.public.as_slice()
+									}) =>
 							{
 								signature
-							},
+							}
 							// No PQ co-signature, wrong account/scheme/key -> reject.
 							_ => return Err(InvalidTransaction::BadSigner.into()),
 						};
@@ -163,9 +163,9 @@ where
 						}
 						// Both the sr25519 envelope and the PQ co-signature are valid.
 						return Ok((ValidTransaction::default(), (), origin));
-					},
+					}
 					// Attached: classic signing alone authorizes.
-					Mode::Attached => {},
+					Mode::Attached => {}
 				}
 			}
 			return Ok((ValidTransaction::default(), (), origin));
