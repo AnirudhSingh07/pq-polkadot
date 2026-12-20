@@ -198,3 +198,14 @@ Dated, append-only log of what was done.
   node's compile-time wasm (rebuild pq-node after runtime changes, or use
   `--chain chain_spec.json`); jsonrpsee must match the SDK (0.26); hashing via
   `sp-crypto-hashing`; Balance is u64.
+- **DoD met / tagged `v0.2`.** `cargo test --workspace --exclude pq-node` green
+  (28 tests: sp-pq-verify 7, pallet 18 incl. `demo_end_to_end`, host 1, runtime 2).
+  CI rewritten + toolchain pinned to 1.99.1 (deterministic rustfmt gate) → **green**
+  (fmt+test, runtime check + runtime-benchmarks + **wasm build on the runner**,
+  sp-pq-verify wasm32). `pq-node` is NOT built in CI (node-side SDK too big for free
+  runners) — build-verified locally. Tag `v0.2` pushed.
+- Not done: **step 6 (stretch)** — wiring `pq-host` into the node executor and
+  benchmarking host vs in-runtime verify. The host interface exists + is unit-tested
+  (`host/`); node wiring + the comparison bench are the remaining work. Also: Docker
+  image not built locally (Dockerfile is correct; the in-container node build is
+  another ~15 GB); proxy-added-after-PqOnly residual (BYPASS.md); FN-DSA/ML-DSA.
