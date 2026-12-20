@@ -1,0 +1,35 @@
+# EXPERIMENTAL, UNAUDITED, TESTNET-ONLY. Do not use with real funds or keys.
+#
+# Thin manual-seal dev node for pq-runtime. polkadot-omni-node is parachain-shaped
+# and cannot load this solochain runtime (DECISIONS D10), so this minimal node —
+# adapted from the polkadot-sdk minimal template — runs it with manual/instant
+# seal for the demo.
+[package]
+name = "pq-node"
+description = "Thin manual-seal dev node for pq-runtime. EXPERIMENTAL, UNAUDITED, TESTNET-ONLY."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+clap = { version = "4.5", features = ["derive"] }
+futures = { version = "0.3", features = ["thread-pool"] }
+futures-timer = "3.0"
+jsonrpsee = { version = "0.26", features = ["server"] }
+
+pq-runtime = { path = "../runtime" }
+polkadot-sdk = { version = "2612.0.0", features = ["experimental", "node"] }
+
+[build-dependencies]
+polkadot-sdk = { version = "2612.0.0", features = ["substrate-build-script-utils"] }
+
+[features]
+default = ["std"]
+std = [
+    "pq-runtime/std",
+    "polkadot-sdk/std",
+]

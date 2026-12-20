@@ -3,28 +3,33 @@
 #
 # pq-polkadot demo. Walks the full v0.2 flow:
 #   fund → attach SLH-DSA → set_mode(PqOnly) → classic transfer REJECTED →
-#   PQ-signed general-tx transfer ACCEPTED → pure-PQ account → Hybrid needs both.
+#   PQ-signed general-tx transfer ACCEPTED → pure-PQ account.
 #
-# Two modes:
-#   * node-free (default): drives the REAL `PqAuthorize` extension pipeline in a
-#     runtime harness and narrates each step. No node needed; runs anywhere the
-#     workspace builds.
-#   * live (PQ_DEMO_LIVE=1): once a thin manual-seal node exists (see DECISIONS
-#     D10), submits the same steps as real extrinsics to a node on $PQ_RPC.
-#     Not wired yet — see docker/README.md and DECISIONS.md.
+# Modes:
+#   * live (default if a node answers on $PQ_RPC, or PQ_DEMO_LIVE=1): submits the
+#     steps as REAL extrinsics to a running `pq-node` via `pq-cli`.
+#       Terminal 1:  cargo run --release -p pq-node -- --dev --consensus manual-seal-1000 --tmp
+#       Terminal 2:  ./scripts/demo.sh
+#   * node-free (fallback): drives the REAL `PqAuthorize` extension pipeline in a
+#     runtime harness and narrates each step. No node needed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 PQ_RPC="${PQ_RPC:-http://127.0.0.1:9944}"
 
-if [[ "${PQ_DEMO_LIVE:-0}" == "1" ]]; then
-  echo "Live mode requested (PQ_RPC=$PQ_RPC)."
-  echo "A live dev chain needs a thin manual-seal node or a parachainified runtime;"
-  echo "polkadot-omni-node cannot load this minimal solochain runtime (DECISIONS D10)."
-  echo "Falling back to the node-free demo below."
+node_up() {
+  curl -fsS -H 'Content-Type: application/json' \
+    -d '{"jsonrpc":"2.0","id":1,"method":"system_name","params":[]}' \
+    "$PQ_RPC" >/dev/null 2>&1
+}
+
+if [[ "${PQ_DEMO_LIVE:-0}" == "1" ]] || node_up; then
+  echo "Live node detected at $PQ_RPC — running the on-chain demo via pq-cli."
+  echo
+  exec cargo run --release -q -p pq-cli -- demo --url "$PQ_RPC"
 fi
 
-echo "Running the node-free demo (real PqAuthorize pipeline)…"
+echo "No live node at $PQ_RPC — running the node-free demo (real PqAuthorize pipeline)."
+echo "(To run the live version: start pq-node then re-run, or set PQ_DEMO_LIVE=1.)"
 echo
-# -q keeps cargo quiet; --nocapture lets the narrated steps through.
-cargo test -q -p pallet-pq-guard demo_end_to_end -- --nocapture
+exec cargo test -q -p pallet-pq-guard demo_end_to_end -- --nocapture

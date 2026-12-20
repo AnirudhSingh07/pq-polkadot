@@ -181,17 +181,24 @@ Each entry: options considered, choice, why, and how to reverse it.
   `cumulus-pallet-parachain-system` + `pallet-aura` + `parachain-info`, genesis
   `para_id`, collation APIs). That is a large change and drags in cumulus. So, per
   the plan's fallback, omni-node **cannot load this minimal solochain runtime**.
-- **Choice (recorded; see the v0.2 report for the live-demo path actually taken):**
-  keep the minimal solochain runtime (it is the honest, minimal enforcement
-  surface) and the AuraApi stub (harmless, and needed by any omni-node attempt).
-  A live dev chain needs either (a) a thin manual-seal solochain node
-  (minimal-template `node/`, pulls the full node-side SDK ~15 GB build), or (b)
-  parachainifying the runtime for omni-node. Both are heavy on this machine
-  (8 GB RAM, disk ~95 % full). The pallet's full behaviour is already proven
-  end-to-end against the **real** extension pipeline by the integration tests
-  (t1–t15, using the runtime's exact `TxExtension` shape via `DispatchTransaction`).
-- **Reverse:** adopt the parachain template for `runtime/` (option b) to get
-  omni-node "no custom node"; or add a `node/` crate (option a).
+- **Choice:** keep the minimal solochain runtime (the honest, minimal enforcement
+  surface) + the AuraApi stub (harmless; omni-node queries it even in dev), and
+  add a **thin manual-seal node** `node/` (`pq-node`, adapted from the polkadot-sdk
+  minimal template, pulls the node-side SDK). `pq-node --dev --consensus
+  manual-seal-1000` runs `pq-runtime` and `scripts/demo.sh` / `pq-cli` drive the
+  **live chain**: funding, attach, `set_mode(PqOnly)`, a classic transfer
+  **rejected** (`BadSigner` = "Invalid signing address"), and PQ **general
+  transactions accepted** for both an attached account and a pure-PQ account — all
+  over JSON-RPC. (The ~15 GB node build was feasible after freeing disk; on this
+  8 GB machine the final link needs `-j1` to avoid OOM.)
+- **CLI boundary:** `pq-cli` can't use `subxt` out of the box (our custom
+  `PqAuthorize` is the first extension and subxt doesn't know it), so the runtime
+  exposes std-only `cli_support` helpers that assemble the exact classic
+  `SignedPayload` and the general-transaction implication; `pq-cli` only holds keys
+  and talks RPC. The PQ implication is built by hand to match the first extension's
+  `inherited_implication` (verified live: the SLH-DSA signature checks out on-chain).
+- **Reverse:** adopt the parachain template for `runtime/` to get omni-node
+  "no custom node"; the thin node remains the simpler path for a solochain runtime.
 
 ---
 

@@ -1,7 +1,7 @@
 # EXPERIMENTAL, UNAUDITED, TESTNET-ONLY. Do not use with real funds or keys.
 #
-# Starts the pq-polkadot dev chain with JSON-RPC on localhost:9944 (manual seal,
-# 1 block/sec). Then run ../scripts/demo.sh against it.
+# Starts the pq-polkadot dev chain (thin pq-node, manual seal, 1 block/sec) with
+# JSON-RPC on localhost:9944. Then run ../scripts/demo.sh against it.
 services:
   pq-dev-chain:
     build:

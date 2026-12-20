@@ -38,15 +38,17 @@ which is why RFC 165's FN-DSA hybrid is attractive for the common case.
 ## Try it in 5 minutes
 
 ```bash
-# dev chain (omni-node) + demo
-docker compose -f docker/compose.yml up        # or: polkadot-omni-node --dev ...
-./scripts/demo.sh
+cargo build --release -p pq-node
+./target/release/pq-node --dev --consensus manual-seal-1000 --tmp   # RPC :9944
+./scripts/demo.sh    # in another shell → submits REAL extrinsics via pq-cli
 ```
 
 `demo.sh` funds a fresh account, `attach`es an SLH-DSA key, flips it to `PqOnly`,
 shows a **classic transfer rejected** (`BadSigner`), a **PQ-signed general-tx
-transfer accepted**, and a **pure-PQ account** paying its own way. (README has the
-exact commands + expected output.)
+transfer accepted**, and a **pure-PQ account** paying its own way — on a live chain.
+(With no node running it falls back to a node-free run of the same pipeline.)
+Heads-up: `polkadot-omni-node` is parachain-shaped and can't load this solochain
+runtime, so we ship a thin manual-seal node; `docker/` wraps it.
 
 ## Design (one extension, placed first)
 

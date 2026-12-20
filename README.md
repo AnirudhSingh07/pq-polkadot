@@ -23,7 +23,9 @@ added later as another scheme id + `PqVerify` impl.
 | crate | what |
 |---|---|
 | `crates/sp-pq-verify` | `no_std` `PqVerify` trait + `SlhDsaShake128s` impl + domain-separated `pq_message`. wasm-clean. |
-| `crates/pq-sign` | `pq-sign` CLI: keygen / address / sign-attach / sign-tx. |
+| `crates/pq-sign` | `pq-sign` CLI: offline keygen / address / sign-attach / sign-tx. |
+| `crates/pq-cli` | `pq-cli`: drives a live dev chain over RPC — funds, attaches, flips PqOnly, submits classic AND PQ general transactions. |
+| `node/` | thin manual-seal dev node (`pq-node`) that runs `pq-runtime` (omni-node can't; D10). |
 | `pallets/pq-guard` | FRAME pallet (`attach`/`set_mode`/`detach`) + the single `PqAuthorize` transaction extension (first in the pipeline). Enforces `Attached`/`Hybrid`/`PqOnly`; closes the proxy bypass at mode-switch. Mock runtime (with `pallet-proxy`) + benchmarks. |
 | `runtime/` | minimal FRAME runtime embedding the pallet (`PqAuthorize` first), for real weights (`frame-omni-bencher`) and a dev chain. |
 | `host/` | feature-gated SLH-DSA host function (`sp-runtime-interface`). |
@@ -108,9 +110,28 @@ frame-omni-bencher v1 benchmark pallet \
 ```
 
 **Live dev chain:** `polkadot-omni-node` is parachain-shaped and can't load this
-minimal solochain runtime (DECISIONS D10); a live RPC chain needs a thin
-manual-seal node or a parachainified runtime. `docker/` has the omni-node wiring
-for when that lands; the demo above runs the identical enforcement without a node.
+minimal solochain runtime (DECISIONS D10), so a thin manual-seal node (`node/`) is
+included. Run it and `demo.sh` auto-switches to submitting REAL extrinsics (classic
+sr25519 + PQ general transactions) over RPC via `pq-cli`:
+
+```bash
+cargo build --release -p pq-node
+./target/release/pq-node --dev --consensus manual-seal-1000 --tmp   # RPC on :9944
+# in another shell:
+./scripts/demo.sh            # detects the node → runs the on-chain demo
+```
+
+Verified live output:
+
+```
+[1] funded user with 1000000000000; user balance now 1000000000000
+[2] attach: bound SLH-DSA key to user (mode = Attached)
+[3] set_mode(PqOnly): classic signing now disabled for user
+[4] classic transfer → REJECTED by node ✔  (Invalid signing address)
+[5] PQ general-tx transfer → ACCEPTED ✔  (dest 0 → 200)
+[6] pure-PQ account … → ACCEPTED ✔  (dest2 0 → 300)
+All steps passed against a LIVE chain.
+```
 
 See `BENCHMARKS.md` for numbers (in-runtime `pq_authorize` ≈ 1.015 ms via
 `frame-omni-bencher`; native verify ≈ 399 µs; signature 7 856 B on an Apple M1).
@@ -123,10 +144,6 @@ See `BENCHMARKS.md` for numbers (in-runtime `pq_authorize` ≈ 1.015 ms via
   EIP-2612 permits / EIP-7702 relays / the `sr25519Verify` precompile don't exist
   in this minimal runtime (Asset Hub patches). scheduler/multisig origins stay
   open. See [`pallets/pq-guard/BYPASS.md`](pallets/pq-guard/BYPASS.md).
-- **No live RPC dev chain in this environment.** `polkadot-omni-node` is
-  parachain-shaped and can't load this solochain runtime (DECISIONS D10); the demo
-  drives the real pipeline without a node. A thin manual-seal node or a
-  parachainified runtime is the live-chain path.
 - **No FN-DSA / ML-DSA** yet (scheme id 2 reserved for FN-DSA).
 - **Host function not wired into a node** (compiling, unit-tested interface only).
 - **No SS58 / BIP39 derivation** in the CLI (raw 48-byte seed only) — an open

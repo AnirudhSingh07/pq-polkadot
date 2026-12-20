@@ -175,3 +175,26 @@ Dated, append-only log of what was done.
   demo.sh submit real extrinsics over RPC. B — parachainify the runtime for
   omni-node. C — keep the node-free demo (done). The pallet behaviour is already
   proven end-to-end against the real extension pipeline regardless (t1–t15 + demo).
+
+## 2026-12-21 (v0.2 — step 2 DONE: live dev chain)
+
+- User freed disk → took **option A**. Built the thin manual-seal node `node/`
+  (`pq-node`, from the minimal template; node-side SDK ~15 GB; final link needs
+  `-j1` on 8 GB RAM to avoid OOM) and a live CLI `crates/pq-cli`.
+- **Runtime exposes `cli_support`** (std-only) to assemble the exact classic
+  `SignedPayload` and the general-transaction implication; `pq-cli` only holds keys
+  (sr25519 via `//suri`, SLH-DSA via seed) and talks JSON-RPC (ureq). Added a stub
+  `AuraApi` to the runtime (omni-node queries it even in dev); bumped the dev
+  genesis endowment (IdentityFee → fees track ref_time, so accounts need headroom).
+- **Live demo passes end to end** (`pq-node --dev --consensus manual-seal-1000`,
+  then `pq-cli demo`): fund → attach → set_mode(PqOnly) → classic transfer
+  **REJECTED** (`BadSigner` = "Invalid signing address") → PQ general-tx
+  **ACCEPTED** (dest 0→200) → pure-PQ account **ACCEPTED** (dest2 0→300). The
+  hand-built PQ implication verifies on-chain against the real first-extension
+  pipeline — the key proof that the encoding is correct outside the mock.
+- `scripts/demo.sh` auto-detects a running node (live via pq-cli) else runs the
+  node-free demo. `docker/` rewritten to build+run `pq-node` (not omni-node).
+- Gotchas fixed: chain spec must come from the plain wasm; `--dev` embeds the
+  node's compile-time wasm (rebuild pq-node after runtime changes, or use
+  `--chain chain_spec.json`); jsonrpsee must match the SDK (0.26); hashing via
+  `sp-crypto-hashing`; Balance is u64.

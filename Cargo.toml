@@ -5,10 +5,12 @@ resolver = "2"
 members = [
     "crates/sp-pq-verify",
     "crates/pq-sign",
+    "crates/pq-cli",
     "pallets/pq-guard",
     "host",
     "bench",
     "runtime",
+    "node",
 ]
 exclude = ["bench/wasm-verify"]
 

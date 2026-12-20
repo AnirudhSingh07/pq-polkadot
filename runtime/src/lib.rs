@@ -35,9 +35,8 @@ use pallet_pq_guard::extensions::PqAuthorize;
 pub mod genesis_config_presets {
 	use super::*;
 	use crate::{
-		interface::{Balance, MinimumBalance},
-		sp_keyring::Sr25519Keyring,
-		BalancesConfig, RuntimeGenesisConfig, SudoConfig,
+		interface::Balance, sp_keyring::Sr25519Keyring, BalancesConfig, RuntimeGenesisConfig,
+		SudoConfig,
 	};
 
 	use alloc::{vec, vec::Vec};
@@ -45,7 +44,9 @@ pub mod genesis_config_presets {
 
 	/// Returns a development genesis config preset.
 	pub fn development_config_genesis() -> Value {
-		let endowment = <MinimumBalance as Get<Balance>>::get().max(1) * 1_000_000;
+		// Large endowment: `WeightToFee = IdentityFee` means fees track the (large)
+		// ref_time weight, so dev accounts need plenty of headroom to pay them.
+		let endowment: Balance = 1_000_000_000_000_000_000;
 		frame_support::build_struct_json_patch!(RuntimeGenesisConfig {
 			balances: BalancesConfig {
 				balances: Sr25519Keyring::iter()
@@ -91,7 +92,7 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
 /// The transaction extensions that are added to the runtime. `PqAuthorize` is
 /// FIRST, so its post-quantum signature commits to the call plus the explicit
 /// and implicit data of every following extension (nonce, era, genesis, tip).
-type TxExtension = (
+pub type TxExtension = (
 	// Post-quantum: enforces the one-way PQ-only switch AND authorizes general
 	// transactions with an SLH-DSA signature. MUST stay first.
 	PqAuthorize<Runtime>,
@@ -280,8 +281,14 @@ impl pallet_pq_guard::Config for Runtime {
 	type Delegates = ProxyDelegates;
 }
 
-type Block = frame::runtime::types_common::BlockOf<Runtime, TxExtension>;
+pub type Block = frame::runtime::types_common::BlockOf<Runtime, TxExtension>;
 type Header = HeaderFor<Runtime>;
+
+/// The concrete unchecked extrinsic type (address = `MultiAddress`, signature =
+/// `MultiSignature`, extensions = [`TxExtension`]). Exposed so an off-chain CLI
+/// can assemble classic (signed) and general (PQ) transactions with the exact
+/// types the runtime decodes.
+pub type UncheckedExtrinsic = <Block as frame::traits::Block>::Extrinsic;
 
 type RuntimeExecutive =
 	Executive<Runtime, Block, frame_system::ChainContext<Runtime>, Runtime, AllPalletsWithSystem>;
@@ -464,6 +471,151 @@ impl_runtime_apis! {
 
 			Ok(batches)
 		}
+	}
+}
+
+/// Off-chain helpers (std only) to let a CLI assemble the exact extrinsics this
+/// runtime decodes, without reimplementing the 10-extension pipeline. The CLI
+/// supplies keys + RPC-fetched values (spec/tx version, genesis, nonce); these
+/// helpers do all the SCALE/type assembly. See `crates/pq-cli`.
+#[cfg(feature = "std")]
+pub mod cli_support {
+	use super::*;
+	use codec::Encode;
+	use pallet_pq_guard::Mode;
+	use sp_pq_verify::{blake2_256, pq_message};
+	use sp_runtime::{generic::Era, MultiAddress, MultiSignature};
+
+	pub type AccountId = interface::AccountId;
+	pub type Hash = interface::Hash;
+	pub type Balance = interface::Balance;
+	pub type Nonce = interface::Nonce;
+
+	/// Extension version byte for a `General` (V0) transaction's implication.
+	const EXT_VERSION: u8 = 0;
+
+	// ---- call builders (so the CLI treats RuntimeCall as opaque) ----
+
+	pub fn balances_transfer(dest: AccountId, value: Balance) -> RuntimeCall {
+		RuntimeCall::Balances(pallet_balances::Call::transfer_keep_alive {
+			dest: MultiAddress::Id(dest),
+			value,
+		})
+	}
+	pub fn pq_attach(scheme: u8, public: Vec<u8>, pop_sig: Vec<u8>) -> RuntimeCall {
+		RuntimeCall::PqGuard(pallet_pq_guard::Call::attach {
+			scheme,
+			public: public.try_into().expect("public key within MaxPublicLen"),
+			pop_sig: pop_sig.try_into().expect("pop_sig within MaxSigLen"),
+		})
+	}
+	pub fn pq_set_mode(pq_only: bool) -> RuntimeCall {
+		let mode = if pq_only { Mode::PqOnly } else { Mode::Attached };
+		RuntimeCall::PqGuard(pallet_pq_guard::Call::set_mode { mode })
+	}
+
+	// The 9 extensions AFTER `PqAuthorize`, with concrete values (immortal era).
+	type Following = (
+		frame_system::CheckNonZeroSender<Runtime>,
+		frame_system::CheckSpecVersion<Runtime>,
+		frame_system::CheckTxVersion<Runtime>,
+		frame_system::CheckGenesis<Runtime>,
+		frame_system::CheckEra<Runtime>,
+		frame_system::CheckNonce<Runtime>,
+		frame_system::CheckWeight<Runtime>,
+		pallet_transaction_payment::ChargeTransactionPayment<Runtime>,
+		frame_system::WeightReclaim<Runtime>,
+	);
+	fn following(nonce: Nonce) -> Following {
+		(
+			frame_system::CheckNonZeroSender::new(),
+			frame_system::CheckSpecVersion::new(),
+			frame_system::CheckTxVersion::new(),
+			frame_system::CheckGenesis::new(),
+			frame_system::CheckEra::from(Era::Immortal),
+			frame_system::CheckNonce::from(nonce),
+			frame_system::CheckWeight::new(),
+			pallet_transaction_payment::ChargeTransactionPayment::from(0),
+			frame_system::WeightReclaim::new(),
+		)
+	}
+	// Implicit (additional-signed) bytes for the 9 following extensions, immortal
+	// era (its implicit is the genesis hash). Units contribute nothing.
+	fn following_implicit(spec: u32, tx: u32, genesis: Hash) -> Vec<u8> {
+		((), spec, tx, genesis, genesis, (), (), (), ()).encode()
+	}
+
+	/// The message an attached/pure PQ key signs for a `General` transaction:
+	/// `pq_message(scheme, genesis, inherited_implication)`.
+	pub fn pq_tx_message(
+		call: &RuntimeCall,
+		scheme: u8,
+		nonce: Nonce,
+		spec: u32,
+		tx: u32,
+		genesis: Hash,
+	) -> Vec<u8> {
+		let mut implication = (EXT_VERSION, call).encode();
+		implication.extend(following(nonce).encode());
+		implication.extend(following_implicit(spec, tx, genesis));
+		pq_message(scheme, &genesis.0, &implication).to_vec()
+	}
+
+	/// Assemble a `General` (PQ-authorized) transaction, SCALE-encoded with the
+	/// length prefix, ready for `author_submitExtrinsic`.
+	pub fn assemble_pq_tx(
+		call: RuntimeCall,
+		account: AccountId,
+		scheme: u8,
+		public: Option<Vec<u8>>,
+		signature: Vec<u8>,
+		nonce: Nonce,
+	) -> Vec<u8> {
+		let public = public.map(|p| p.try_into().expect("public within bound"));
+		let sig = signature.try_into().expect("signature within bound");
+		let pq = PqAuthorize::<Runtime>::authorize(account, scheme, public, sig);
+		let (a, b, c, d, e, f, g, h, i) = following(nonce);
+		let tx_ext: TxExtension = (pq, a, b, c, d, e, f, g, h, i);
+		UncheckedExtrinsic::new_transaction(call, tx_ext).encode()
+	}
+
+	/// The classic `SignedPayload` bytes an sr25519 key signs (blake2-hashed if
+	/// over 256 bytes, exactly as `SignedPayload::using_encoded`).
+	pub fn classic_payload(
+		call: &RuntimeCall,
+		nonce: Nonce,
+		spec: u32,
+		tx: u32,
+		genesis: Hash,
+	) -> Vec<u8> {
+		let (a, b, c, d, e, f, g, h, i) = following(nonce);
+		let tx_ext: TxExtension = (PqAuthorize::disabled(), a, b, c, d, e, f, g, h, i);
+		let implicit_bytes = {
+			let mut v = Vec::new();
+			v.extend(().encode()); // PqAuthorize implicit
+			v.extend(following_implicit(spec, tx, genesis));
+			v
+		};
+		let mut raw = (call, &tx_ext).encode();
+		raw.extend(implicit_bytes);
+		if raw.len() > 256 {
+			blake2_256(&raw).to_vec()
+		} else {
+			raw
+		}
+	}
+
+	/// Assemble a classic (sr25519-signed) transaction, SCALE-encoded.
+	pub fn assemble_signed_tx(
+		call: RuntimeCall,
+		signer: AccountId,
+		sr25519_sig: [u8; 64],
+		nonce: Nonce,
+	) -> Vec<u8> {
+		let (a, b, c, d, e, f, g, h, i) = following(nonce);
+		let tx_ext: TxExtension = (PqAuthorize::disabled(), a, b, c, d, e, f, g, h, i);
+		let sig = MultiSignature::Sr25519(sp_core::sr25519::Signature::from(sr25519_sig));
+		UncheckedExtrinsic::new_signed(call, MultiAddress::Id(signer), sig, tx_ext).encode()
 	}
 }
 

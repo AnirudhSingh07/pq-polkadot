@@ -1,0 +1,28 @@
+# EXPERIMENTAL, UNAUDITED, TESTNET-ONLY. Do not use with real funds or keys.
+#
+# pq-cli: drives a live pq-node dev chain over JSON-RPC — funds accounts, attaches
+# SLH-DSA keys, flips PqOnly, and submits BOTH classic (sr25519) and general
+# (PQ-signed) transactions. All extrinsic/type assembly is delegated to
+# `pq_runtime::cli_support`; this crate only holds keys and talks RPC.
+[package]
+name = "pq-cli"
+description = "Live-chain CLI for pq-polkadot. EXPERIMENTAL, UNAUDITED, TESTNET-ONLY."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+pq-runtime = { path = "../../runtime", features = ["std"] }
+sp-pq-verify = { workspace = true, features = ["std"] }
+sp-core = { workspace = true, features = ["std"] }
+sp-crypto-hashing = "0.1"
+sp-runtime = { workspace = true, features = ["std"] }
+codec = { workspace = true, features = ["std"] }
+slh-dsa = { workspace = true }
+clap = { version = "4.5", features = ["derive"] }
+hex = "0.4"
+serde_json = "1"
+ureq = { version = "2.12", features = ["json"] }

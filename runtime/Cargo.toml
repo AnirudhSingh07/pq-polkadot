@@ -22,6 +22,8 @@ serde_json = { version = "1", default-features = false, features = ["alloc"] }
 
 # Our pallet (individual-crate based; unifies with the umbrella's frame-* 51.x).
 pallet-pq-guard = { workspace = true }
+# Used by the std-only `cli_support` helpers (pq_message / blake2_256).
+sp-pq-verify = { workspace = true }
 
 polkadot-sdk = { version = "2612.0.0", default-features = false, features = [
     "pallet-balances",
@@ -48,6 +50,7 @@ std = [
     "scale-info/std",
     "serde_json/std",
     "pallet-pq-guard/std",
+    "sp-pq-verify/std",
     "polkadot-sdk/std",
     "substrate-wasm-builder",
 ]
