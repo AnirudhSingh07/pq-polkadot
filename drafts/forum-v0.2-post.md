@@ -1,10 +1,8 @@
-# DRAFT — v0.2 forum reply (thread 19829)
+# v0.2 forum reply (thread 19829) — POSTED
 
-> ⚠️ **NOT POSTED.** Draft only. Posting it notifies the `@`-mentioned people.
-> Before posting: (1) confirm the repo link below is **public**, (2) decide which
-> `@`-mentions to keep. Thread:
-> https://forum.polkadot.network/t/our-post-quantum-and-ai-resilience-transition-after-the-advances-in-nov-2026/19829
-> Everything below the line is the post body.
+> ✅ **POSTED 2026-12-27** as post #19 by @anirudhsingh07:
+> https://forum.polkadot.network/t/our-post-quantum-and-ai-resilience-transition-after-the-advances-in-nov-2026/19829/19
+> Kept below as the record of what went out. Everything below the line is the post body.
 
 ---
 
